@@ -61,8 +61,12 @@ public class User {
 	@Column(name = "last_digest_sent_at")
 	private Instant lastDigestSentAt;
 
-	@Column(name = "totp_secret", length = 64)
+	@Column(name = "totp_secret", length = 255)
 	private String totpSecret;
+
+	/** Dernier pas TOTP (30s) accepté : tout code de pas <= cette valeur est rejeté (anti-rejeu). */
+	@Column(name = "otp_last_step")
+	private Long otpLastStep;
 
 	@Column(name = "totp_enabled", nullable = false)
 	private boolean totpEnabled = false;
@@ -219,6 +223,14 @@ public class User {
 
 	public void setTotpSecret(String totpSecret) {
 		this.totpSecret = totpSecret;
+	}
+
+	public Long getOtpLastStep() {
+		return otpLastStep;
+	}
+
+	public void setOtpLastStep(Long otpLastStep) {
+		this.otpLastStep = otpLastStep;
 	}
 
 	public boolean isTotpEnabled() {
