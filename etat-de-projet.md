@@ -2,11 +2,12 @@
 
 Document de suivi vivant. Mis à jour à chaque mission terminée ou avancement notable.
 
-**Dernière mise à jour :** 2026-11-10  
+**Dernière mise à jour :** 2026-11-30  
 **Board GitHub :** [JEE Platform — Missions](https://github.com/users/abdellah-get/projects/6)  
 **Étude post-P4 :** [docs/ETUDE-AMELIORATIONS.md](./docs/ETUDE-AMELIORATIONS.md)  
 **Étude P8 :** [docs/ETUDE-P8.md](./docs/ETUDE-P8.md)  
-**Étude P9–P11 :** [docs/ETUDE-P9.md](./docs/ETUDE-P9.md)
+**Étude P9–P11 :** [docs/ETUDE-P9.md](./docs/ETUDE-P9.md)  
+**Étude P13 :** [docs/ETUDE-P13.md](./docs/ETUDE-P13.md)
 
 ---
 
@@ -26,8 +27,10 @@ Document de suivi vivant. Mis à jour à chaque mission terminée ou avancement 
 | P9 Fiabiliser | **Terminé** | 8/8 (#140–#147) |
 | P10 Quotidien club | **Terminé** | 7/7 (#148–#154) |
 | P11 Junior-Entreprise | **Terminé** | 5/5 (#155–#159) |
+| P12 Polish club | **Terminé** | 3/3 (#166–#168) |
+| P13 Sécurité, concurrence & fiabilisation | **En cours** | 1/7 (#176–#182) |
 
-Étude : [docs/ETUDE-P9.md](./docs/ETUDE-P9.md) · Board : [JEE Platform — Missions](https://github.com/users/abdellah-get/projects/6)
+Étude P9–P11 : [docs/ETUDE-P9.md](./docs/ETUDE-P9.md) · Étude P13 : [docs/ETUDE-P13.md](./docs/ETUDE-P13.md) · Board : [JEE Platform — Missions](https://github.com/users/abdellah-get/projects/6)
 
 ---
 
@@ -164,9 +167,48 @@ Document de suivi vivant. Mis à jour à chaque mission terminée ou avancement 
 | [158](https://github.com/abdellah-get/JEE-platform/issues/158) | Notifs temps réel (SSE/WebSocket) | **Terminé** |
 | [159](https://github.com/abdellah-get/JEE-platform/issues/159) | 2FA et/ou SSO campus | **Terminé** |
 
+### P12 — Polish club
+
+| # | Mission | Statut |
+|---|---------|--------|
+| [166](https://github.com/abdellah-get/JEE-platform/issues/166) | Invite email équipe projet | **Terminé** |
+| [167](https://github.com/abdellah-get/JEE-platform/issues/167) | Archive / suppression projet | **Terminé** |
+| [168](https://github.com/abdellah-get/JEE-platform/issues/168) | E2E P11 CRM / finance / recrutement | **Terminé** |
+
+### P13 — Sécurité, concurrence & fiabilisation
+
+| # | Mission | Statut |
+|---|---------|--------|
+| [176](https://github.com/abdellah-get/JEE-platform/issues/176) | Rate-limit 2FA/IP, concurrence `/auth/refresh` multi-onglets & `SecurityConfig` `ASYNC`/`ERROR` | **Implémenté (local)** |
+| [177](https://github.com/abdellah-get/JEE-platform/issues/177) | Durcissement 2FA (codes secours atomiques, anti-rejeu TOTP, chiffrement secret & `DELETE` format) | À faire |
+| [178](https://github.com/abdellah-get/JEE-platform/issues/178) | RBAC strict `ADMIN_TECH`, révocation session/SSE & garde-fous CRM / Projets | À faire |
+| [181](https://github.com/abdellah-get/JEE-platform/issues/181) | Concurrence & atomicité DB (RSVP, membres projet, budgets, notes de frais, recrutement) | À faire |
+| [179](https://github.com/abdellah-get/JEE-platform/issues/179) | I/O hors transaction (SMTP/S3), Digest isolé, suppression blobs & fixes Finance/Dashboard/Tâches | À faire |
+| [182](https://github.com/abdellah-get/JEE-platform/issues/182) | Scalabilité N+1, PostgreSQL, sécurité CSV/LIKE/Uploads & suite tests P11/P12 | À faire |
+| [180](https://github.com/abdellah-get/JEE-platform/issues/180) | Sécurité Frontend, upgrade Next.js, Lint, headers CSP & correctifs UI | À faire |
+
 ---
 
 ## Journal des réalisations
+
+### 2026-11-30 — Mission #176 implémentée (Rate-limit 2FA/IP, refresh multi-onglets, ASYNC/ERROR) — P13
+
+**Fait :**
+- `AuthRateLimitFilter` / `AuthRateLimiter` / `AuthRateLimitProperties` : couverture 2FA (`/auth/2fa/verify`, `/me/2fa/setup`, `/me/2fa/confirm`, `DELETE /me/2fa`), normalisation des URI, `trustForwardedHeaders=false` par défaut (dernier hop uniquement si activé), map bornée (`maxKeys=10_000`) avec éviction
+- `RefreshTokenRepository` (`@Lock(PESSIMISTIC_WRITE)`) + `AuthService` + `frontend/src/lib/api.ts` (`navigator.locks` + `BroadcastChannel` en mémoire uniquement) : plus de perte de session en rafraîchissement multi-onglets
+- `SecurityConfig` (`DispatcherType.ASYNC` + `ERROR`) & `ApiExceptionHandler` (400/405/409 JSON au lieu de 401 sur `/error`)
+- Tests Maven **59/59** verts, `npx tsc --noEmit` vert, Playwright `auth-token-storage.spec.ts` **2/2** verts (dont test multi-onglets), vérifié en direct sur `8082`
+
+**Prochaine mission :** [#177](https://github.com/abdellah-get/JEE-platform/issues/177) — Durcissement 2FA (codes secours atomiques, anti-rejeu TOTP, chiffrement secret & `DELETE` format).
+
+### 2026-11-10 — Missions #166–#168 terminées (invite, archive, E2E P11) — P12 clos
+
+**Fait :**
+- Invite membre par email (ajout si compte existant + MailService)
+- DELETE projet soft ARCHIVE / hard cascade (bureau) + UI confirmation
+- Playwright `p11-modules.spec.ts` (CRM, finance, recrutement)
+
+**Prochaine étape :** usage réel / backlog opportuniste.
 
 ### 2026-11-10 — Missions #157–#159 terminées (recrutement, SSE, 2FA) — P11 clos
 

@@ -12,6 +12,15 @@ public class AuthRateLimitProperties {
 
 	private int windowSeconds = 60;
 
+	/**
+	 * Only enable behind a trusted reverse proxy (e.g. Render/Vercel edge).
+	 * When true, uses the rightmost proxy-appended X-Forwarded-For hop.
+	 */
+	private boolean trustForwardedHeaders = false;
+
+	/** Upper bound on distinct keys held in memory to prevent unbounded growth. */
+	private int maxKeys = 10_000;
+
 	public boolean isEnabled() {
 		return enabled;
 	}
@@ -34,5 +43,21 @@ public class AuthRateLimitProperties {
 
 	public void setWindowSeconds(int windowSeconds) {
 		this.windowSeconds = windowSeconds;
+	}
+
+	public boolean isTrustForwardedHeaders() {
+		return trustForwardedHeaders;
+	}
+
+	public void setTrustForwardedHeaders(boolean trustForwardedHeaders) {
+		this.trustForwardedHeaders = trustForwardedHeaders;
+	}
+
+	public int getMaxKeys() {
+		return maxKeys;
+	}
+
+	public void setMaxKeys(int maxKeys) {
+		this.maxKeys = maxKeys;
 	}
 }

@@ -27,4 +27,12 @@ class AuthRateLimiterTest {
 		assertThat(limiter.tryAcquire("b", 1, 60)).isTrue();
 		assertThat(limiter.tryAcquire("a", 1, 60)).isFalse();
 	}
+
+	@Test
+	void evictsKeysWhenMaxCapacityReached() {
+		for (int i = 0; i < 10; i++) {
+			assertThat(limiter.tryAcquire("ip-" + i, 2, 60, 4)).isTrue();
+		}
+		assertThat(limiter.size()).isLessThanOrEqualTo(4);
+	}
 }

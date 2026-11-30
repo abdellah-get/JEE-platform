@@ -3,6 +3,8 @@ package ma.ensem.jee.platform.auth;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -70,7 +72,8 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.exceptionHandling(ex -> ex.authenticationEntryPoint(jsonUnauthorizedEntryPoint()))
 				.authorizeHttpRequests(auth -> {
-					auth.requestMatchers("/api/v1/health").permitAll()
+					auth.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+							.requestMatchers("/api/v1/health").permitAll()
 							.requestMatchers("/api/v1/auth/**").permitAll()
 							.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 							.requestMatchers("/actuator/**").authenticated()

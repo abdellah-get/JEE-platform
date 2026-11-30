@@ -189,7 +189,7 @@ public class AuthService {
 	@Transactional
 	public ResponseCookie logout(String refreshToken) {
 		if (refreshToken != null && !refreshToken.isBlank()) {
-			refreshTokenRepository.findByTokenHashAndRevokedAtIsNull(TokenHashes.sha256(refreshToken))
+			refreshTokenRepository.findByTokenHashForUpdate(TokenHashes.sha256(refreshToken))
 					.ifPresent(RefreshToken::revoke);
 		}
 		return clearRefreshCookie();
@@ -229,7 +229,7 @@ public class AuthService {
 		}
 
 		String hash = TokenHashes.sha256(refreshToken);
-		RefreshToken stored = refreshTokenRepository.findByTokenHash(hash)
+		RefreshToken stored = refreshTokenRepository.findByTokenHashForUpdate(hash)
 				.orElseThrow(() -> new BadCredentialsException("Refresh token invalide ou révoqué"));
 
 		// Reuse of a rotated/revoked token → revoke the whole session family
