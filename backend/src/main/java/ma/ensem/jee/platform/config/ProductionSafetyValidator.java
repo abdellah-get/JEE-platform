@@ -76,7 +76,13 @@ public class ProductionSafetyValidator implements ApplicationRunner {
 						"SPRINGDOC_ENABLED must be false in production "
 								+ "(OpenAPI / Swagger UI must not be exposed).");
 			}
-			log.info("Production safety checks passed (JWT, H2, seed, registration, OpenAPI).");
+			String totpKey = environment.getProperty("app.totp.encryption-key", "");
+			if (totpKey.isBlank()) {
+				throw new IllegalStateException(
+						"TOTP_ENCRYPTION_KEY is required in production (32 random bytes, base64) "
+								+ "to encrypt 2FA secrets at rest.");
+			}
+			log.info("Production safety checks passed (JWT, H2, seed, registration, OpenAPI, TOTP key).");
 		}
 		else if (isH2ConsoleEnabled()) {
 			log.info("H2 console enabled (local/dev). URL path: /h2-console");

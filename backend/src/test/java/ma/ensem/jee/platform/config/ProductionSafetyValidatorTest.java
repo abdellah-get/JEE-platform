@@ -124,11 +124,23 @@ class ProductionSafetyValidatorTest {
 	@Test
 	void prodAcceptsStrongSecretWithConsoleOff() {
 		when(environment.getActiveProfiles()).thenReturn(new String[] { "prod" });
+		when(environment.getProperty("app.totp.encryption-key", "")).thenReturn("c2VjcmV0LWtleS1mb3ItdG90cC1jaXBoZXIhIQ==");
 		jwtProperties.setSecret("a-very-long-production-secret-key-32+");
 		jwtProperties.setCookieSecure(true);
 
 		assertThatCode(() -> validator.run(new DefaultApplicationArguments()))
 				.doesNotThrowAnyException();
+	}
+
+	@Test
+	void prodRejectsMissingTotpEncryptionKey() {
+		when(environment.getActiveProfiles()).thenReturn(new String[] { "prod" });
+		when(environment.getProperty("app.totp.encryption-key", "")).thenReturn("  ");
+		jwtProperties.setSecret("a-very-long-production-secret-key-32+");
+
+		assertThatThrownBy(() -> validator.run(new DefaultApplicationArguments()))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("TOTP_ENCRYPTION_KEY is required");
 	}
 
 	@Test

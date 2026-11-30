@@ -3,6 +3,7 @@ package ma.ensem.jee.platform.auth.totp;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.OptionalLong;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -37,24 +38,37 @@ public class TotpService {
 	}
 
 	public boolean verify(String secret, String code) {
+		return matchingStep(secret, code).isPresent();
+	}
+
+	/**
+	 * Returns the TOTP time step (30s counter) matched by {@code code}, if any.
+	 * Callers use it to reject a code already consumed in the same window (anti-replay).
+	 */
+	public OptionalLong matchingStep(String secret, String code) {
 		if (secret == null || code == null || !code.matches("\\d{6}")) {
-			return false;
+			return OptionalLong.empty();
 		}
 		long counter = Instant.now().getEpochSecond() / PERIOD_SECONDS;
 		byte[] key = base32Decode(secret);
 		for (int i = -WINDOW; i <= WINDOW; i++) {
 			String expected = hotp(key, counter + i);
 			if (constantTimeEquals(expected, code)) {
-				return true;
+				return OptionalLong.of(counter + i);
 			}
 		}
-		return false;
+		return OptionalLong.empty();
 	}
 
 	/** Visible for unit tests. */
 	String currentCode(String secret) {
 		long counter = Instant.now().getEpochSecond() / PERIOD_SECONDS;
-		return hotp(base32Decode(secret), counter);
+		return codeForStep(secret, counter);
+	}
+
+	/** Visible for unit tests. */
+	String codeForStep(String secret, long step) {
+		return hotp(base32Decode(secret), step);
 	}
 
 	public String[] generateRecoveryCodes(int count) {
