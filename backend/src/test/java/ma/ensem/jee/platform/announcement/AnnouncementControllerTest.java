@@ -1,5 +1,6 @@
 package ma.ensem.jee.platform.announcement;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +45,8 @@ class AnnouncementControllerTest {
 	void bureauPublishesPinnedAnnouncementVisibleOnDashboard() throws Exception {
 		String bureauToken = registerAndPromote("bureau.news@ensem.jee", "Bureau", "News", ClubRole.BUREAU);
 		String memberToken = register("member.news@ensem.jee", "Membre", "News");
+		// La base de test est partagée entre les classes de test : on mesure un écart, pas une valeur absolue.
+		int pinnedBefore = pinnedKpi(bureauToken);
 
 		mockMvc.perform(post("/api/v1/announcements")
 				.header("Authorization", "Bearer " + memberToken)
@@ -75,8 +78,8 @@ class AnnouncementControllerTest {
 		mockMvc.perform(get("/api/v1/dashboard")
 				.header("Authorization", "Bearer " + bureauToken))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.pinnedAnnouncements[0].title").value("AG demain"))
-				.andExpect(jsonPath("$.kpis.pinnedAnnouncements").value(1));
+				.andExpect(jsonPath("$.pinnedAnnouncements[*].title").value(hasItem("AG demain")))
+				.andExpect(jsonPath("$.kpis.pinnedAnnouncements").value(pinnedBefore + 1));
 
 		mockMvc.perform(get("/api/v1/dashboard")
 				.header("Authorization", "Bearer " + memberToken))
@@ -133,6 +136,16 @@ class AnnouncementControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.title").value("AG reportée"))
 				.andExpect(jsonPath("$.body").value("Nouvelle date vendredi"));
+	}
+
+	private int pinnedKpi(String token) throws Exception {
+		String body = mockMvc.perform(get("/api/v1/dashboard")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		return JsonPath.read(body, "$.kpis.pinnedAnnouncements");
 	}
 
 	private String register(String email, String firstName, String lastName) throws Exception {
