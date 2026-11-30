@@ -76,4 +76,19 @@ public class NotificationSseHub {
 			// already completed
 		}
 	}
+
+	public void completeAll(UUID userId) {
+		CopyOnWriteArrayList<SseEmitter> list = emitters.remove(userId);
+		if (list == null) {
+			return;
+		}
+		for (SseEmitter emitter : list) {
+			try {
+				emitter.complete();
+			}
+			catch (Exception ignored) {
+				// already completed
+			}
+		}
+	}
 }

@@ -1,15 +1,27 @@
 package ma.ensem.jee.platform.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -29,6 +41,12 @@ class AuthControllerTest {
 
 	@Autowired
 	private ma.ensem.jee.platform.mail.LoggingMailService loggingMailService;
+
+	@Autowired
+	private AuthService authService;
+
+	@Autowired
+	private ma.ensem.jee.platform.notification.NotificationSseHub notificationSseHub;
 
 	private MockMvc mockMvc;
 
@@ -318,5 +336,96 @@ class AuthControllerTest {
 						}
 						""".formatted(token)))
 				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void malformedJsonReturns400Not401() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{not-valid-json"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("Corps JSON invalide ou illisible"));
+	}
+
+	@Test
+	void concurrentRefreshSerializesWithoutStaleLockException() throws Exception {
+		String email = "concurrent.refresh@ensem.jee";
+		String password = "Password123!";
+
+		MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{
+						  "email": "%s",
+						  "password": "%s",
+						  "firstName": "Concurrent",
+						  "lastName": "Refresh"
+						}
+						""".formatted(email, password)))
+				.andExpect(status().isCreated())
+				.andReturn();
+
+		String refreshCookie = register.getResponse().getCookie(AuthService.REFRESH_COOKIE).getValue();
+
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch go = new CountDownLatch(1);
+		List<Future<String>> futures = new ArrayList<>();
+		for (int i = 0; i < 2; i++) {
+			futures.add(pool.submit(() -> {
+				ready.countDown();
+				go.await(5, TimeUnit.SECONDS);
+				try {
+					AuthService.AuthResult result = authService.refresh(refreshCookie);
+					return "OK:" + result.body().accessToken();
+				}
+				catch (BadCredentialsException ex) {
+					return "UNAUTHORIZED";
+				}
+			}));
+		}
+		assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+		go.countDown();
+
+		List<String> outcomes = new ArrayList<>();
+		for (Future<String> f : futures) {
+			outcomes.add(f.get(10, TimeUnit.SECONDS));
+		}
+		pool.shutdownNow();
+
+		assertThat(outcomes.stream().filter(s -> s.startsWith("OK:")).count()).isEqualTo(1);
+		assertThat(outcomes.stream().filter("UNAUTHORIZED"::equals).count()).isEqualTo(1);
+	}
+
+	@Test
+	void sseAsyncDispatchIsPermittedAfterAuthentication() throws Exception {
+		String email = "sse.async@ensem.jee";
+		String password = "Password123!";
+
+		MvcResult register = mockMvc.perform(post("/api/v1/auth/register")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{
+						  "email": "%s",
+						  "password": "%s",
+						  "firstName": "Sse",
+						  "lastName": "Async"
+						}
+						""".formatted(email, password)))
+				.andExpect(status().isCreated())
+				.andReturn();
+
+		String accessToken = JsonPath.read(register.getResponse().getContentAsString(), "$.accessToken");
+		String userId = JsonPath.read(register.getResponse().getContentAsString(), "$.userId");
+
+		MvcResult mvcResult = mockMvc.perform(get("/api/v1/notifications/stream")
+				.header("Authorization", "Bearer " + accessToken))
+				.andExpect(request().asyncStarted())
+				.andReturn();
+
+		notificationSseHub.completeAll(java.util.UUID.fromString(userId));
+		mvcResult.getAsyncResult(2000);
+		mockMvc.perform(asyncDispatch(mvcResult))
+				.andExpect(status().isOk());
 	}
 }

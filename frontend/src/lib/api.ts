@@ -1,5 +1,6 @@
 import {
   clearSession,
+  getAccessToken,
   getStoredUser,
   saveSession,
 } from "./auth-storage";
@@ -79,7 +80,52 @@ type RefreshResult =
   | { status: "expired" }
   | { status: "transient"; message: string };
 
+type SharedAuthMessage =
+  | { type: "refreshed"; at: number; data: AuthResponse }
+  | { type: "logged_out" };
+
+const AUTH_CHANNEL_NAME = "jee_auth_channel";
+const AUTH_REFRESH_LOCK_NAME = "jee_auth_refresh";
+const SHARED_REFRESH_WINDOW_MS = 5_000;
+
 let refreshInFlight: Promise<RefreshResult> | null = null;
+let lastSharedRefresh: { at: number; data: AuthResponse } | null = null;
+let authBroadcastChannel: BroadcastChannel | null = null;
+
+function getAuthChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+    return null;
+  }
+  if (!authBroadcastChannel) {
+    authBroadcastChannel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    authBroadcastChannel.onmessage = (event: MessageEvent<SharedAuthMessage>) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "refreshed" && msg.data?.accessToken) {
+        lastSharedRefresh = { at: msg.at, data: msg.data };
+        const stored = getStoredUser();
+        saveSession(msg.data.accessToken, stored ?? toUser(msg.data));
+        authSessionHandlers.onRefreshed?.(msg.data);
+      } else if (msg.type === "logged_out") {
+        lastSharedRefresh = null;
+        forceLogout(false);
+      }
+    };
+  }
+  return authBroadcastChannel;
+}
+
+function postAuthBroadcast(msg: SharedAuthMessage) {
+  try {
+    getAuthChannel()?.postMessage(msg);
+  } catch {
+    // Ignore closed/unsupported channel errors
+  }
+}
+
+if (typeof window !== "undefined") {
+  getAuthChannel();
+}
 
 /** Wired by AuthProvider so silent refresh keeps React state in sync. */
 export function setAuthSessionHandlers(handlers: AuthSessionHandlers) {
@@ -118,19 +164,65 @@ function toUser(res: AuthResponse): AuthUser {
   };
 }
 
-function forceLogout() {
+function forceLogout(broadcast = true) {
+  lastSharedRefresh = null;
   clearSession();
   authSessionHandlers.onCleared?.();
+  if (broadcast) {
+    postAuthBroadcast({ type: "logged_out" });
+  }
+}
+
+function hasFreshSharedRefresh(failedAccessToken?: string | null): AuthResponse | null {
+  if (!lastSharedRefresh) return null;
+  if (Date.now() - lastSharedRefresh.at >= SHARED_REFRESH_WINDOW_MS) {
+    return null;
+  }
+  if (failedAccessToken && lastSharedRefresh.data.accessToken === failedAccessToken) {
+    return null;
+  }
+  return lastSharedRefresh.data;
+}
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return navigator.locks.request(AUTH_REFRESH_LOCK_NAME, fn);
+  }
+  return fn();
 }
 
 /**
- * Single-flight refresh via HttpOnly cookie. Puts access JWT in memory + AuthProvider.
- * Only 401/403 mean the session is dead — 429/5xx/network stay "transient" (no logout).
+ * Single-flight + cross-tab refresh via HttpOnly cookie.
+ * Access JWT stays strictly in memory (shared across same-origin tabs via BroadcastChannel).
+ * Only 401 means the session is dead — 403/429/5xx/network stay "transient" (no logout).
  */
-async function silentRefresh(): Promise<RefreshResult> {
+async function silentRefresh(failedAccessToken?: string | null): Promise<RefreshResult> {
+  const alreadyUpdated = getAccessToken();
+  if (
+    failedAccessToken &&
+    alreadyUpdated &&
+    alreadyUpdated !== failedAccessToken &&
+    lastSharedRefresh?.data.accessToken === alreadyUpdated
+  ) {
+    return { status: "ok", data: lastSharedRefresh.data };
+  }
+
   if (!refreshInFlight) {
-    refreshInFlight = (async (): Promise<RefreshResult> => {
+    refreshInFlight = withRefreshLock(async (): Promise<RefreshResult> => {
       try {
+        let shared = hasFreshSharedRefresh(failedAccessToken);
+        if (!shared) {
+          // Allow an in-flight BroadcastChannel delivery from the tab that just released the lock to settle.
+          await new Promise((r) => setTimeout(r, 15));
+          shared = hasFreshSharedRefresh(failedAccessToken);
+        }
+        if (shared) {
+          const stored = getStoredUser();
+          saveSession(shared.accessToken!, stored ?? toUser(shared));
+          authSessionHandlers.onRefreshed?.(shared);
+          return { status: "ok", data: shared };
+        }
+
         const res = await fetch(`${API_URL}/api/v1/auth/refresh`, {
           method: "POST",
           credentials: "include",
@@ -138,6 +230,7 @@ async function silentRefresh(): Promise<RefreshResult> {
         });
         // Only 401 = dead refresh session. 403 is often CSRF/Origin misconfig — retryable, not logout.
         if (res.status === 401) {
+          lastSharedRefresh = null;
           return { status: "expired" };
         }
         if (!res.ok) {
@@ -148,12 +241,17 @@ async function silentRefresh(): Promise<RefreshResult> {
         }
         const data = (await res.json()) as AuthResponse;
         if (!data.accessToken) {
+          lastSharedRefresh = null;
           return { status: "expired" };
         }
         const nextUser = toUser(data);
         const stored = getStoredUser();
+        const at = Date.now();
+        lastSharedRefresh = { at, data };
         saveSession(data.accessToken, stored ?? nextUser);
         authSessionHandlers.onRefreshed?.(data);
+        postAuthBroadcast({ type: "refreshed", at, data });
+        await new Promise((r) => setTimeout(r, 25));
         return { status: "ok", data };
       } catch {
         return {
@@ -163,7 +261,7 @@ async function silentRefresh(): Promise<RefreshResult> {
       } finally {
         refreshInFlight = null;
       }
-    })();
+    });
   }
   return refreshInFlight;
 }
@@ -192,7 +290,7 @@ export async function apiFetch<T>(
     // 401 = access JWT dead. One silent refresh; logout only if refresh says session expired.
     if (res.status === 401 && canSilentRefresh(path)) {
       if (!retried) {
-        const refreshed = await silentRefresh();
+        const refreshed = await silentRefresh(accessToken);
         if (refreshed.status === "ok") {
           return apiFetch<T>(path, options, refreshed.data.accessToken, true);
         }
@@ -239,6 +337,7 @@ export function register(body: {
 }
 
 export function login(body: { email: string; password: string }) {
+  lastSharedRefresh = null;
   return apiFetch<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify(body),
@@ -246,6 +345,7 @@ export function login(body: { email: string; password: string }) {
 }
 
 export function verifyTwoFactor(body: { preAuthToken: string; code: string }) {
+  lastSharedRefresh = null;
   return apiFetch<AuthResponse>("/api/v1/auth/2fa/verify", {
     method: "POST",
     body: JSON.stringify(body),
@@ -264,6 +364,8 @@ export async function refresh() {
 }
 
 export function logout() {
+  lastSharedRefresh = null;
+  postAuthBroadcast({ type: "logged_out" });
   return apiFetch<void>("/api/v1/auth/logout", {
     method: "POST",
     headers: CSRF_HEADER,
