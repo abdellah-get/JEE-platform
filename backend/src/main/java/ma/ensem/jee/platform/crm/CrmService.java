@@ -149,6 +149,9 @@ public class CrmService {
 		} else {
 			throw new AccessDeniedException("Création mission réservée au bureau ou chef de projet");
 		}
+		if (request.leadId() != null && !isBureau(current)) {
+			throw new AccessDeniedException("Seul le bureau peut lier un lead");
+		}
 		if (request.leadId() != null && !leadRepository.existsById(request.leadId())) {
 			throw new BadRequestException("Lead introuvable");
 		}
@@ -172,6 +175,9 @@ public class CrmService {
 		UserPrincipal current = SecurityUtils.currentUser();
 
 		if (Boolean.TRUE.equals(request.clearLead())) {
+			if (!isBureau(current)) {
+				throw new AccessDeniedException("Seul le bureau peut délier un lead");
+			}
 			mission.setLeadId(null);
 		} else if (request.leadId() != null) {
 			if (!isBureau(current)) {
@@ -300,7 +306,10 @@ public class CrmService {
 		if (isBureau(current)) {
 			return mission;
 		}
-		if (current.getId().equals(mission.getOwnerId())) {
+		// Le créateur ne garde l'accès qu'à une mission hors projet, ou tant qu'il est chef du projet
+		// (un ancien chef retiré de l'équipe perd l'accès).
+		if (current.getId().equals(mission.getOwnerId())
+				&& (mission.getProjectId() == null || isChefOf(current.getId(), mission.getProjectId()))) {
 			return mission;
 		}
 		if (mission.getProjectId() != null && isChefOf(current.getId(), mission.getProjectId())) {
@@ -338,9 +347,12 @@ public class CrmService {
 	}
 
 	private MissionResponse toMission(CrmMission mission, boolean includeChildren) {
+		// Un lead est confidentiel : seul le bureau voit son identité (un chef de projet voit la mission sans lead).
+		boolean seeLead = isBureau(SecurityUtils.currentUser());
+		UUID leadId = seeLead ? mission.getLeadId() : null;
 		String leadName = null;
-		if (mission.getLeadId() != null) {
-			leadName = leadRepository.findById(mission.getLeadId()).map(CrmLead::getCompanyName).orElse(null);
+		if (leadId != null) {
+			leadName = leadRepository.findById(leadId).map(CrmLead::getCompanyName).orElse(null);
 		}
 		String projectName = null;
 		if (mission.getProjectId() != null) {
@@ -354,7 +366,7 @@ public class CrmService {
 				: List.of();
 		return new MissionResponse(
 				mission.getId(),
-				mission.getLeadId(),
+				leadId,
 				leadName,
 				mission.getProjectId(),
 				projectName,

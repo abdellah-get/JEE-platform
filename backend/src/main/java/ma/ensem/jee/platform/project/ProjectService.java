@@ -117,6 +117,10 @@ public class ProjectService {
 	public ProjectResponse update(UUID projectId, UpdateProjectRequest request) {
 		UserPrincipal current = SecurityUtils.currentUser();
 		accessService.requireCanEdit(projectId, current);
+		if (request.status() == ProjectStatus.ARCHIVE) {
+			// L'archivage est réservé au bureau / admin tech, même si le chef peut éditer le projet.
+			accessService.requireCanDeleteProject(current);
+		}
 		Project project = projectRepository.findById(projectId)
 				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 

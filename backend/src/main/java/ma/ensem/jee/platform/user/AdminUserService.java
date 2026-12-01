@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ma.ensem.jee.platform.audit.AuditService;
 import ma.ensem.jee.platform.auth.SecurityUtils;
+import ma.ensem.jee.platform.auth.SessionRevocationService;
 import ma.ensem.jee.platform.auth.UserPrincipal;
 import ma.ensem.jee.platform.common.PageResponse;
 import ma.ensem.jee.platform.common.ResourceNotFoundException;
@@ -27,14 +28,20 @@ public class AdminUserService {
 	private final UserRepository userRepository;
 	private final AuditService auditService;
 	private final RecruitmentEntryRepository recruitmentEntryRepository;
+	private final AdminTechGuard adminTechGuard;
+	private final SessionRevocationService sessionRevocationService;
 
 	public AdminUserService(
 			UserRepository userRepository,
 			AuditService auditService,
-			RecruitmentEntryRepository recruitmentEntryRepository) {
+			RecruitmentEntryRepository recruitmentEntryRepository,
+			AdminTechGuard adminTechGuard,
+			SessionRevocationService sessionRevocationService) {
 		this.userRepository = userRepository;
 		this.auditService = auditService;
 		this.recruitmentEntryRepository = recruitmentEntryRepository;
+		this.adminTechGuard = adminTechGuard;
+		this.sessionRevocationService = sessionRevocationService;
 	}
 
 	@Transactional(readOnly = true)
@@ -56,21 +63,22 @@ public class AdminUserService {
 		if (target.getId().equals(current.getId()) && Boolean.FALSE.equals(request.active())) {
 			throw new IllegalArgumentException("Tu ne peux pas désactiver ton propre compte");
 		}
-
-		if (Boolean.FALSE.equals(request.active())
-				&& target.getClubRole() == ClubRole.ADMIN_TECH
-				&& userRepository.countByClubRoleAndActiveTrue(ClubRole.ADMIN_TECH) <= 1) {
-			throw new IllegalArgumentException("Impossible de désactiver le dernier admin technique actif");
-		}
+		AdminTechGuard.requireCanManage(target, current);
 
 		boolean active = Boolean.TRUE.equals(request.active());
+		if (!active) {
+			adminTechGuard.requireNotLastActiveAdmin(target);
+		}
 		boolean previous = target.isActive();
 		target.setActive(active);
 		if (active) {
 			target.setMembershipStatus(MembershipStatus.APPROVED);
 		}
-		else if (target.getMembershipStatus() == MembershipStatus.PENDING) {
-			target.setMembershipStatus(MembershipStatus.REJECTED);
+		else {
+			if (target.getMembershipStatus() == MembershipStatus.PENDING) {
+				target.setMembershipStatus(MembershipStatus.REJECTED);
+			}
+			sessionRevocationService.revokeAllSessions(target.getId());
 		}
 		auditService.record(
 				current,
@@ -91,6 +99,7 @@ public class AdminUserService {
 		if (target.getId().equals(current.getId())) {
 			throw new IllegalArgumentException("Tu ne peux pas décider de ton propre compte");
 		}
+		AdminTechGuard.requireCanManage(target, current);
 
 		if (request.decision() == MembershipDecision.APPROVE) {
 			target.setMembershipStatus(MembershipStatus.APPROVED);
@@ -98,8 +107,10 @@ public class AdminUserService {
 			syncRecruitmentStage(target.getId(), RecruitmentStage.ACCEPTED);
 		}
 		else if (request.decision() == MembershipDecision.REJECT) {
+			adminTechGuard.requireNotLastActiveAdmin(target);
 			target.setMembershipStatus(MembershipStatus.REJECTED);
 			target.setActive(false);
+			sessionRevocationService.revokeAllSessions(target.getId());
 			syncRecruitmentStage(target.getId(), RecruitmentStage.REJECTED);
 		}
 		else {
@@ -131,7 +142,7 @@ public class AdminUserService {
 		if (target.getClubRole() == ClubRole.ADMIN_TECH
 				&& newRole != ClubRole.ADMIN_TECH
 				&& target.isActive()
-				&& userRepository.countByClubRoleAndActiveTrue(ClubRole.ADMIN_TECH) <= 1) {
+				&& userRepository.findActiveByClubRoleForUpdate(ClubRole.ADMIN_TECH).size() <= 1) {
 			throw new IllegalArgumentException("Impossible de rétrograder le dernier admin technique actif");
 		}
 
