@@ -42,10 +42,28 @@ final class ContentTypeSniffer {
 		if (header.length >= 2 && header[0] == 'M' && header[1] == 'Z') {
 			return "application/octet-stream";
 		}
+		// Balisage actif (SVG / HTML) : jamais servi comme texte, quel que soit le nom du fichier.
+		if (looksLikeActiveMarkup(header)) {
+			return "text/html";
+		}
 		if (looksLikePlainText(header)) {
 			return "text/plain";
 		}
 		return "application/octet-stream";
+	}
+
+	/** Extensions d'exécution ou de contenu actif, refusées quel que soit le type détecté. */
+	static boolean isForbiddenExtension(String fileName) {
+		return switch (extension(fileName)) {
+			case "svg", "html", "htm", "xhtml", "jar" -> true;
+			default -> false;
+		};
+	}
+
+	private static boolean looksLikeActiveMarkup(byte[] header) {
+		String head = new String(header, java.nio.charset.StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
+		return head.contains("<svg") || head.contains("<html") || head.contains("<!doctype html")
+				|| head.contains("<script");
 	}
 
 	private static boolean isWebp(byte[] header) {

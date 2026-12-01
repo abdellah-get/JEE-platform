@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 public record PageResponse<T>(
 		List<T> content,
@@ -32,6 +33,10 @@ public record PageResponse<T>(
 
 	public static Pageable toPageable(int page, int size) {
 		return PageRequest.of(Math.max(page, 0), normalizeSize(size));
+	}
+
+	public static Pageable toPageable(int page, int size, Sort sort) {
+		return PageRequest.of(Math.max(page, 0), normalizeSize(size), sort);
 	}
 
 	/** @deprecated Prefer DB pagination via {@link #from(Page)} / {@link #toPageable(int, int)}. */

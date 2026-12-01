@@ -1,6 +1,8 @@
 package ma.ensem.jee.platform.event;
 
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,10 +55,12 @@ public class ClubEventService {
 				.findAllByOrderByPinnedDescStartsAtAsc(PageResponse.toPageable(page, size));
 		Map<UUID, String> creatorNames = creatorNames(events.getContent());
 		Map<UUID, EventRsvpStatus> myRsvps = myRsvps(events.getContent(), current.getId());
+		Map<UUID, Map<EventRsvpStatus, Long>> counts = rsvpCounts(events.getContent());
 		return PageResponse.from(events.map(e -> toResponse(
 				e,
 				creatorNames.getOrDefault(e.getCreatedById(), "Inconnu"),
-				myRsvps.get(e.getId()))));
+				myRsvps.get(e.getId()),
+				counts)));
 	}
 
 	@Transactional(readOnly = true)
@@ -207,13 +211,36 @@ public class ClubEventService {
 	}
 
 	private ClubEventResponse toResponse(ClubEvent event, String createdByName, EventRsvpStatus myRsvp) {
+		return toResponse(event, createdByName, myRsvp, rsvpCounts(List.of(event)));
+	}
+
+	private static ClubEventResponse toResponse(
+			ClubEvent event,
+			String createdByName,
+			EventRsvpStatus myRsvp,
+			Map<UUID, Map<EventRsvpStatus, Long>> counts) {
+		Map<EventRsvpStatus, Long> byStatus = counts.getOrDefault(event.getId(), Map.of());
 		return ClubEventResponse.from(
 				event,
 				createdByName,
 				myRsvp,
-				rsvpRepository.countByEventIdAndStatus(event.getId(), EventRsvpStatus.GOING),
-				rsvpRepository.countByEventIdAndStatus(event.getId(), EventRsvpStatus.MAYBE),
-				rsvpRepository.countByEventIdAndStatus(event.getId(), EventRsvpStatus.DECLINED));
+				byStatus.getOrDefault(EventRsvpStatus.GOING, 0L),
+				byStatus.getOrDefault(EventRsvpStatus.MAYBE, 0L),
+				byStatus.getOrDefault(EventRsvpStatus.DECLINED, 0L));
+	}
+
+	/** Une requête groupée pour toute une page d'événements (au lieu de 3 requêtes par événement). */
+	private Map<UUID, Map<EventRsvpStatus, Long>> rsvpCounts(List<ClubEvent> events) {
+		Set<UUID> ids = events.stream().map(ClubEvent::getId).collect(Collectors.toSet());
+		if (ids.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Map<EventRsvpStatus, Long>> result = new HashMap<>();
+		for (EventRsvpRepository.RsvpCount row : rsvpRepository.countByEventIdsGrouped(ids)) {
+			result.computeIfAbsent(row.getEventId(), id -> new EnumMap<>(EventRsvpStatus.class))
+					.put(row.getStatus(), row.getTotal() == null ? 0L : row.getTotal());
+		}
+		return result;
 	}
 
 	private Map<UUID, EventRsvpStatus> myRsvps(List<ClubEvent> events, UUID userId) {

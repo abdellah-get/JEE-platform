@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ma.ensem.jee.platform.auth.SecurityUtils;
 import ma.ensem.jee.platform.auth.UserPrincipal;
 import ma.ensem.jee.platform.common.BadRequestException;
+import ma.ensem.jee.platform.common.CsvCells;
 import ma.ensem.jee.platform.common.PageResponse;
 import ma.ensem.jee.platform.common.ResourceNotFoundException;
 import ma.ensem.jee.platform.finance.dto.BudgetResponse;
@@ -199,7 +200,7 @@ public class FinanceService {
 		for (BudgetResponse row : summary().budgets()) {
 			csv.append(row.projectId())
 					.append(',')
-					.append(csvEscape(row.projectName()))
+					.append(CsvCells.escape(row.projectName()))
 					.append(',')
 					.append(row.amountCents())
 					.append(',')
@@ -269,14 +270,4 @@ public class FinanceService {
 		return value.trim();
 	}
 
-	private static String csvEscape(String value) {
-		if (value == null) {
-			return "";
-		}
-		String escaped = value.replace("\"", "\"\"");
-		if (escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n") || escaped.contains("\r")) {
-			return "\"" + escaped + "\"";
-		}
-		return escaped;
-	}
 }

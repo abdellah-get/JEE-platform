@@ -1,5 +1,6 @@
 package ma.ensem.jee.platform.task;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -8,6 +9,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -236,10 +238,16 @@ public class TaskService {
 	@Transactional(readOnly = true)
 	public PageResponse<TaskResponse> listMine(TaskStatus status, TaskPriority priority, UUID projectId, int page, int size) {
 		UserPrincipal current = SecurityUtils.currentUser();
-		var pageable = PageResponse.toPageable(page, size);
-		Page<Task> tasks = accessService.isClubStaff(current)
-				? taskRepository.findAssignedTo(current.getId(), status, priority, projectId, pageable)
-				: taskRepository.findAssignedToVisibleProjects(current.getId(), status, priority, projectId, pageable);
+		var pageable = PageResponse.toPageable(page, size,
+				Sort.by(Sort.Order.asc("dueDate").nullsLast(), Sort.Order.desc("updatedAt")));
+		boolean staff = accessService.isClubStaff(current);
+		// Arrays.asList (et non List.of) : les prédicats optionnels peuvent valoir null.
+		Page<Task> tasks = taskRepository.findAll(TaskSpecifications.allOf(Arrays.asList(
+				TaskSpecifications.assignedTo(current.getId()),
+				TaskSpecifications.optionalStatus(status),
+				TaskSpecifications.optionalPriority(priority),
+				TaskSpecifications.optionalProject(projectId),
+				staff ? null : TaskSpecifications.inProjectsOf(current.getId()))), pageable);
 		return toResponsePage(tasks);
 	}
 

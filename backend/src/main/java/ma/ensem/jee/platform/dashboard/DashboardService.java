@@ -11,6 +11,7 @@ import ma.ensem.jee.platform.announcement.AnnouncementRepository;
 import ma.ensem.jee.platform.announcement.AnnouncementService;
 import ma.ensem.jee.platform.auth.SecurityUtils;
 import ma.ensem.jee.platform.auth.UserPrincipal;
+import ma.ensem.jee.platform.common.CsvCells;
 import ma.ensem.jee.platform.dashboard.dto.DashboardKpis;
 import ma.ensem.jee.platform.dashboard.dto.DashboardResponse;
 import ma.ensem.jee.platform.project.Project;
@@ -91,7 +92,7 @@ public class DashboardService {
 			long overdue = taskRepository.countOverdueByProjectId(project.getId(), today);
 			csv.append(project.getId())
 					.append(',')
-					.append(csvEscape(project.getName()))
+					.append(CsvCells.escape(project.getName()))
 					.append(',')
 					.append(project.getStatus().name())
 					.append(',')
@@ -127,14 +128,4 @@ public class DashboardService {
 		return user.getClubRole() == ClubRole.BUREAU || user.getClubRole() == ClubRole.ADMIN_TECH;
 	}
 
-	private static String csvEscape(String value) {
-		if (value == null) {
-			return "";
-		}
-		String escaped = value.replace("\"", "\"\"");
-		if (escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n") || escaped.contains("\r")) {
-			return "\"" + escaped + "\"";
-		}
-		return escaped;
-	}
 }

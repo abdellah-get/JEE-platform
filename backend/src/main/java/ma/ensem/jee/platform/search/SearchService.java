@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ma.ensem.jee.platform.announcement.AnnouncementRepository;
 import ma.ensem.jee.platform.auth.SecurityUtils;
 import ma.ensem.jee.platform.auth.UserPrincipal;
+import ma.ensem.jee.platform.common.LikePatterns;
 import ma.ensem.jee.platform.project.Project;
 import ma.ensem.jee.platform.project.ProjectAccessService;
 import ma.ensem.jee.platform.project.ProjectRepository;
@@ -77,7 +78,8 @@ public class SearchService {
 				});
 		projects.forEach(p -> visibleProjectIds.add(p.getId()));
 
-		taskRepository.searchByText(q, PageRequest.of(0, 30)).getContent().stream()
+		// Jokers % et _ saisis par l'utilisateur échappés : « 100% » ne matche pas tout.
+		taskRepository.searchByText(LikePatterns.containsIgnoreCase(q), PageRequest.of(0, 30)).getContent().stream()
 				.filter(t -> accessService.isClubStaff(current) || visibleProjectIds.contains(t.getProjectId()))
 				.limit(PER_TYPE)
 				.forEach(t -> hits.add(taskHit(t)));

@@ -2,6 +2,7 @@ package ma.ensem.jee.platform.workload;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,9 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ma.ensem.jee.platform.auth.SecurityUtils;
 import ma.ensem.jee.platform.auth.UserPrincipal;
+import ma.ensem.jee.platform.common.CsvCells;
 import ma.ensem.jee.platform.task.Task;
 import ma.ensem.jee.platform.task.TaskPriority;
 import ma.ensem.jee.platform.task.TaskRepository;
+import ma.ensem.jee.platform.task.TaskSpecifications;
 import ma.ensem.jee.platform.user.ClubRole;
 import ma.ensem.jee.platform.user.User;
 import ma.ensem.jee.platform.user.UserRepository;
@@ -55,11 +58,11 @@ public class WorkloadService {
 		for (MemberWorkloadResponse m : members) {
 			csv.append(m.userId() == null ? "" : m.userId())
 					.append(',')
-					.append(csvEscape(m.firstName()))
+					.append(CsvCells.escape(m.firstName()))
 					.append(',')
-					.append(csvEscape(m.lastName()))
+					.append(CsvCells.escape(m.lastName()))
 					.append(',')
-					.append(csvEscape(m.email()))
+					.append(CsvCells.escape(m.email()))
 					.append(',')
 					.append(m.openTasks())
 					.append(',')
@@ -75,7 +78,12 @@ public class WorkloadService {
 
 	private List<MemberWorkloadResponse> aggregate(UUID projectId, TaskPriority priority) {
 		LocalDate today = LocalDate.now();
-		List<Task> tasks = taskRepository.findOpenAssigned(projectId, priority);
+		// Arrays.asList (et non List.of) : les prédicats optionnels peuvent valoir null.
+		List<Task> tasks = taskRepository.findAll(TaskSpecifications.allOf(Arrays.asList(
+				TaskSpecifications.notDone(),
+				TaskSpecifications.assigneeSet(),
+				TaskSpecifications.optionalProject(projectId),
+				TaskSpecifications.optionalPriority(priority))));
 
 		Map<UUID, Acc> byUser = new HashMap<>();
 		for (Task task : tasks) {
@@ -121,17 +129,6 @@ public class WorkloadService {
 		if (current.getClubRole() != ClubRole.BUREAU && current.getClubRole() != ClubRole.ADMIN_TECH) {
 			throw new AccessDeniedException("Réservé au bureau");
 		}
-	}
-
-	private static String csvEscape(String value) {
-		if (value == null) {
-			return "";
-		}
-		String escaped = value.replace("\"", "\"\"");
-		if (escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n") || escaped.contains("\r")) {
-			return "\"" + escaped + "\"";
-		}
-		return escaped;
 	}
 
 	private static final class Acc {
