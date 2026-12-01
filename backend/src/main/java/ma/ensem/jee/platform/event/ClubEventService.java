@@ -137,7 +137,10 @@ public class ClubEventService {
 	@Transactional
 	public ClubEventResponse upsertRsvp(UUID eventId, UpsertEventRsvpRequest request) {
 		UserPrincipal current = SecurityUtils.currentUser();
-		ClubEvent event = requireEvent(eventId);
+		// Verrou sur l'événement : deux RSVP simultanés du même membre ne peuvent plus insérer
+		// deux lignes (event, user) en parallèle.
+		ClubEvent event = eventRepository.findByIdForUpdate(eventId)
+				.orElseThrow(() -> new ResourceNotFoundException("Événement introuvable"));
 		EventRsvpStatus previous = null;
 		EventRsvp rsvp = rsvpRepository.findByEventIdAndUserId(eventId, current.getId()).orElse(null);
 		if (rsvp == null) {

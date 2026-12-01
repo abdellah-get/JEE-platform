@@ -62,7 +62,8 @@ public class FinanceService {
 	public BudgetResponse upsertBudget(UUID projectId, UpsertBudgetRequest request) {
 		UserPrincipal current = SecurityUtils.currentUser();
 		projectAccessService.requireCanEdit(projectId, current);
-		Project project = projectRepository.findById(projectId)
+		// Verrou sur le projet : deux premières écritures concurrentes ne peuvent pas insérer la même clé.
+		Project project = projectRepository.findByIdForUpdate(projectId)
 				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 		ProjectBudget budget = budgetRepository.findById(projectId).orElse(null);
 		String currency = request.currency() == null || request.currency().isBlank()
@@ -120,14 +121,25 @@ public class FinanceService {
 		}
 		ExpenseClaim claim = expenseRepository.findById(claimId)
 				.orElseThrow(() -> new ResourceNotFoundException("Note de frais introuvable"));
+		if (claim.getSubmitterId().equals(current.getId())) {
+			throw new AccessDeniedException("Tu ne peux pas décider de ta propre note de frais");
+		}
 		if (claim.getStatus() != ExpenseClaimStatus.PENDING) {
 			throw new BadRequestException("Cette note a déjà été traitée");
 		}
-		claim.setStatus(request.status());
-		claim.setDecidedBy(current.getId());
-		claim.setDecidedAt(Instant.now());
-		claim.setDecisionNote(blankToNull(request.decisionNote()));
-		return toExpense(claim);
+		// Transition atomique : deux décisions simultanées ne peuvent pas passer toutes les deux.
+		int updated = expenseRepository.decideIfPending(
+				claimId,
+				request.status(),
+				current.getId(),
+				Instant.now(),
+				blankToNull(request.decisionNote()));
+		if (updated == 0) {
+			throw new BadRequestException("Cette note a déjà été traitée");
+		}
+		ExpenseClaim decided = expenseRepository.findById(claimId)
+				.orElseThrow(() -> new ResourceNotFoundException("Note de frais introuvable"));
+		return toExpense(decided);
 	}
 
 	@Transactional(readOnly = true)
