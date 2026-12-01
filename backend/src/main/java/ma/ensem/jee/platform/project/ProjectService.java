@@ -149,6 +149,10 @@ public class ProjectService {
 		UserPrincipal current = SecurityUtils.currentUser();
 		accessService.requireCanManageMembers(projectId, current);
 		accessService.requireVisibleProject(projectId, current);
+		// Verrou sur le projet : deux remplacements d'équipe concurrents s'exécutent l'un après l'autre
+		// (sinon collision sur la clé (projet, utilisateur) après le delete + insert).
+		projectRepository.findByIdForUpdate(projectId)
+				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 
 		List<ProjectMemberRequest> members = request.members() != null ? request.members() : List.of();
 		validateMembers(members);

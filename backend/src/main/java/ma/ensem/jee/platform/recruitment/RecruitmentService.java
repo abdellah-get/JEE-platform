@@ -147,10 +147,9 @@ public class RecruitmentService {
 		return polesForUser(userId);
 	}
 
-	@Transactional
+	@Transactional(readOnly = true)
 	public List<RecruitmentEntryResponse> listEntries(RecruitmentStage stage) {
 		requireBureau();
-		ensurePendingBackfill();
 		List<RecruitmentEntry> entries = stage == null
 				? entryRepository.findAllByOrderByUpdatedAtDesc()
 				: entryRepository.findByStageOrderByUpdatedAtDesc(stage);
@@ -233,17 +232,6 @@ public class RecruitmentService {
 				|| stage == RecruitmentStage.DECISION
 				|| stage == RecruitmentStage.ENTRETIEN) {
 			entry.setDecidedAt(null);
-		}
-	}
-
-	private void ensurePendingBackfill() {
-		List<User> pending = userRepository.findByMembershipStatusOrderByLastNameAscFirstNameAsc(
-				MembershipStatus.PENDING,
-				org.springframework.data.domain.Pageable.unpaged()).getContent();
-		for (User user : pending) {
-			if (!entryRepository.existsByUserId(user.getId())) {
-				entryRepository.save(new RecruitmentEntry(user.getId(), RecruitmentStage.CANDIDATURE));
-			}
 		}
 	}
 
