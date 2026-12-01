@@ -14,7 +14,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import ma.ensem.jee.platform.auth.SecurityUtils;
@@ -29,6 +31,10 @@ import ma.ensem.jee.platform.task.TaskRepository;
 import ma.ensem.jee.platform.user.User;
 import ma.ensem.jee.platform.user.UserRepository;
 
+/**
+ * Les accès stockage (disque / S3) ne s'exécutent jamais à l'intérieur d'une transaction JDBC :
+ * upload, téléchargement et suppression découpent explicitement les étapes base et stockage.
+ */
 @Service
 public class AttachmentService {
 
@@ -38,6 +44,9 @@ public class AttachmentService {
 	private final ProjectAccessService accessService;
 	private final TaskRepository taskRepository;
 	private final UserRepository userRepository;
+	private final AttachmentBlobCleaner blobCleaner;
+	private final TransactionTemplate writeTx;
+	private final TransactionTemplate readTx;
 
 	public AttachmentService(
 			ProjectAttachmentRepository attachmentRepository,
@@ -45,13 +54,19 @@ public class AttachmentService {
 			AttachmentProperties properties,
 			ProjectAccessService accessService,
 			TaskRepository taskRepository,
-			UserRepository userRepository) {
+			UserRepository userRepository,
+			AttachmentBlobCleaner blobCleaner,
+			PlatformTransactionManager transactionManager) {
 		this.attachmentRepository = attachmentRepository;
 		this.storage = storage;
 		this.properties = properties;
 		this.accessService = accessService;
 		this.taskRepository = taskRepository;
 		this.userRepository = userRepository;
+		this.blobCleaner = blobCleaner;
+		this.writeTx = new TransactionTemplate(transactionManager);
+		this.readTx = new TransactionTemplate(transactionManager);
+		this.readTx.setReadOnly(true);
 	}
 
 	@Transactional(readOnly = true)
@@ -63,10 +78,9 @@ public class AttachmentService {
 		return toResponses(attachments);
 	}
 
-	@Transactional
 	public AttachmentResponse upload(UUID projectId, MultipartFile file, UUID taskId) {
 		UserPrincipal user = SecurityUtils.currentUser();
-		accessService.requireVisibleProject(projectId, user);
+		readTx.executeWithoutResult(status -> accessService.requireVisibleProject(projectId, user));
 
 		if (file == null || file.isEmpty()) {
 			throw new BadRequestException("Fichier manquant");
@@ -80,8 +94,8 @@ public class AttachmentService {
 
 		String originalName = sanitizeFileName(file.getOriginalFilename());
 		byte[] header;
-		try {
-			header = file.getInputStream().readNBytes(512);
+		try (InputStream in = file.getInputStream()) {
+			header = in.readNBytes(512);
 		}
 		catch (IOException ex) {
 			throw new BadRequestException("Impossible de lire le fichier");
@@ -92,44 +106,56 @@ public class AttachmentService {
 		}
 
 		if (taskId != null) {
-			Task task = taskRepository.findById(taskId)
-					.orElseThrow(() -> new ResourceNotFoundException("Tâche introuvable"));
-			if (!task.getProjectId().equals(projectId)) {
-				throw new BadRequestException("La tâche n'appartient pas à ce projet");
-			}
+			readTx.executeWithoutResult(status -> {
+				Task task = taskRepository.findById(taskId)
+						.orElseThrow(() -> new ResourceNotFoundException("Tâche introuvable"));
+				if (!task.getProjectId().equals(projectId)) {
+					throw new BadRequestException("La tâche n'appartient pas à ce projet");
+				}
+			});
 		}
 
+		// 1) Stockage hors transaction
 		UUID attachmentId = UUID.randomUUID();
 		String storageKey = projectId + "/" + attachmentId;
 		try (InputStream in = file.getInputStream()) {
 			storage.store(storageKey, in, file.getSize());
 		}
 		catch (IOException ex) {
+			blobCleaner.deleteQuietly(storageKey);
 			throw new BadRequestException("Échec de l'enregistrement du fichier");
 		}
 
-		ProjectAttachment saved = attachmentRepository.save(new ProjectAttachment(
-				projectId,
-				taskId,
-				user.getId(),
-				originalName,
-				contentType,
-				file.getSize(),
-				storageKey));
-
-		String uploaderName = userRepository.findById(user.getId())
-				.map(u -> u.getFirstName() + " " + u.getLastName())
-				.orElse("Membre");
-		return AttachmentResponse.from(saved, uploaderName);
+		// 2) Ligne en base ; si elle échoue, le blob orphelin est retiré
+		try {
+			return writeTx.execute(status -> {
+				ProjectAttachment saved = attachmentRepository.save(new ProjectAttachment(
+						projectId,
+						taskId,
+						user.getId(),
+						originalName,
+						contentType,
+						file.getSize(),
+						storageKey));
+				String uploaderName = userRepository.findById(user.getId())
+						.map(u -> u.getFirstName() + " " + u.getLastName())
+						.orElse("Membre");
+				return AttachmentResponse.from(saved, uploaderName);
+			});
+		}
+		catch (RuntimeException ex) {
+			blobCleaner.deleteQuietly(storageKey);
+			throw ex;
+		}
 	}
 
-	@Transactional(readOnly = true)
 	public ResponseEntity<InputStreamResource> download(UUID projectId, UUID attachmentId) {
 		UserPrincipal user = SecurityUtils.currentUser();
-		accessService.requireVisibleProject(projectId, user);
-
-		ProjectAttachment attachment = attachmentRepository.findByIdAndProjectId(attachmentId, projectId)
-				.orElseThrow(() -> new ResourceNotFoundException("Pièce jointe introuvable"));
+		ProjectAttachment attachment = readTx.execute(status -> {
+			accessService.requireVisibleProject(projectId, user);
+			return attachmentRepository.findByIdAndProjectId(attachmentId, projectId)
+					.orElseThrow(() -> new ResourceNotFoundException("Pièce jointe introuvable"));
+		});
 
 		try {
 			InputStream stream = storage.open(attachment.getStorageKey());
@@ -164,12 +190,8 @@ public class AttachmentService {
 		}
 
 		attachmentRepository.delete(attachment);
-		try {
-			storage.delete(attachment.getStorageKey());
-		}
-		catch (IOException ex) {
-			// DB row already removed; ignore orphan blob cleanup failure
-		}
+		// Le blob n'est supprimé qu'après commit, hors transaction.
+		blobCleaner.deleteAfterCommit(List.of(attachment.getStorageKey()));
 	}
 
 	private List<AttachmentResponse> toResponses(List<ProjectAttachment> attachments) {

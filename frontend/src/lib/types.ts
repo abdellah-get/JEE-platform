@@ -388,6 +388,12 @@ export type FinanceSummary = {
   totalBudgetCents: number;
   totalApprovedExpensesCents: number;
   pendingClaimsCount: number;
+  /** Totaux par devise (les totaux ci-dessus ne concernent que la devise par défaut, MAD). */
+  totalsByCurrency?: {
+    currency: string;
+    budgetCents: number;
+    approvedExpensesCents: number;
+  }[];
 };
 
 export type RecruitmentStage =

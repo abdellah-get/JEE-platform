@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ma.ensem.jee.platform.auth.SecurityUtils;
 import ma.ensem.jee.platform.auth.UserPrincipal;
+import ma.ensem.jee.platform.attachment.AttachmentBlobCleaner;
+import ma.ensem.jee.platform.common.AfterCommitExecutor;
 import ma.ensem.jee.platform.common.BadRequestException;
 import ma.ensem.jee.platform.common.PageResponse;
 import ma.ensem.jee.platform.common.ResourceNotFoundException;
@@ -42,6 +44,8 @@ public class ProjectService {
 	private final ProjectActivityService activityService;
 	private final UserRepository userRepository;
 	private final MailService mailService;
+	private final AfterCommitExecutor afterCommitExecutor;
+	private final AttachmentBlobCleaner blobCleaner;
 	private final String frontendBaseUrl;
 
 	public ProjectService(
@@ -51,6 +55,8 @@ public class ProjectService {
 			ProjectActivityService activityService,
 			UserRepository userRepository,
 			MailService mailService,
+			AfterCommitExecutor afterCommitExecutor,
+			AttachmentBlobCleaner blobCleaner,
 			@Value("${app.password-reset.frontend-base-url:http://localhost:3000}") String frontendBaseUrl) {
 		this.projectRepository = projectRepository;
 		this.projectMemberRepository = projectMemberRepository;
@@ -58,6 +64,8 @@ public class ProjectService {
 		this.activityService = activityService;
 		this.userRepository = userRepository;
 		this.mailService = mailService;
+		this.afterCommitExecutor = afterCommitExecutor;
+		this.blobCleaner = blobCleaner;
 		this.frontendBaseUrl = frontendBaseUrl.endsWith("/")
 				? frontendBaseUrl.substring(0, frontendBaseUrl.length() - 1)
 				: frontendBaseUrl;
@@ -219,7 +227,7 @@ public class ProjectService {
 			}
 			userId = existing.getId();
 			if (projectMemberRepository.existsByProjectIdAndUserId(projectId, userId)) {
-				mailService.sendProjectInvite(
+				sendInviteAfterCommit(
 						email,
 						project.getName(),
 						current.getUsername(),
@@ -244,7 +252,7 @@ public class ProjectService {
 					existing.getFirstName() + " " + existing.getLastName(),
 					role);
 			added = true;
-			mailService.sendProjectInvite(
+			sendInviteAfterCommit(
 					email,
 					project.getName(),
 					current.getUsername(),
@@ -260,7 +268,7 @@ public class ProjectService {
 					"Membre ajouté et email envoyé");
 		}
 
-		mailService.sendProjectInvite(
+		sendInviteAfterCommit(
 				email,
 				project.getName(),
 				current.getUsername(),
@@ -288,12 +296,21 @@ public class ProjectService {
 				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 
 		if (hard) {
+			// Les lignes pièces jointes partent en cascade : on relève les clés avant, on supprime les blobs après commit.
+			blobCleaner.deleteProjectBlobsAfterCommit(projectId);
 			projectRepository.delete(project);
 			return null;
 		}
 
 		project.setStatus(ProjectStatus.ARCHIVE);
 		return ProjectResponse.from(project, accessService.findRole(projectId, current.getId()).orElse(null));
+	}
+
+	/** SMTP après commit, hors transaction : un serveur mail lent ou en panne n'annule plus l'invitation. */
+	private void sendInviteAfterCommit(
+			String toEmail, String projectName, String inviterName, String projectUrl, boolean accountExists) {
+		afterCommitExecutor.run("project-invite-mail",
+				() -> mailService.sendProjectInvite(toEmail, projectName, inviterName, projectUrl, accountExists));
 	}
 
 	private void demoteOtherChefs(UUID projectId) {

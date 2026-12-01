@@ -1,5 +1,6 @@
 package ma.ensem.jee.platform.user;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,6 +29,22 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 	List<User> findByActiveTrueOrderByLastNameAscFirstNameAsc();
 
 	List<User> findByActiveTrueAndEmailDigestEnabledTrue();
+
+	/** Réservation atomique du digest (premier envoi) : une seule exécution concurrente obtient 1. */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update User u set u.lastDigestSentAt = :now where u.id = :id and u.lastDigestSentAt is null")
+	int claimFirstDigest(@Param("id") UUID id, @Param("now") Instant now);
+
+	/** Réservation atomique du digest suivant : n'aboutit que si personne ne l'a déjà pris. */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update User u set u.lastDigestSentAt = :now where u.id = :id and u.lastDigestSentAt = :previous")
+	int claimDigestAfter(@Param("id") UUID id, @Param("previous") Instant previous, @Param("now") Instant now);
+
+	/** Annule une réservation si l'envoi du mail a échoué (le prochain passage réessaiera). */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update User u set u.lastDigestSentAt = :previous where u.id = :id and u.lastDigestSentAt = :claimed")
+	int releaseDigestClaim(
+			@Param("id") UUID id, @Param("claimed") Instant claimed, @Param("previous") Instant previous);
 
 	List<User> findAllByOrderByLastNameAscFirstNameAsc();
 
