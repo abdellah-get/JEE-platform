@@ -97,9 +97,14 @@ class AuthRateLimitFilterTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	/**
+	 * Refresh is authenticated by the HttpOnly cookie (and rotated), and runs on every page
+	 * load. Limiting it per IP made all users behind the Render proxy share one bucket and
+	 * locked sessions out (429 -> "Session en cours de reprise"), so it must not be limited.
+	 */
 	@Test
-	void refreshReturns429AfterExceedingLimit() throws Exception {
-		for (int i = 0; i < 3; i++) {
+	void refreshIsNotRateLimitedPerIp() throws Exception {
+		for (int i = 0; i < 10; i++) {
 			mockMvc.perform(post("/api/v1/auth/refresh")
 					.header(AuthCookieCsrfFilter.CSRF_HEADER, AuthCookieCsrfFilter.CSRF_HEADER_VALUE)
 					.with(request -> {
@@ -108,15 +113,6 @@ class AuthRateLimitFilterTest {
 					}))
 					.andExpect(status().isUnauthorized());
 		}
-
-		mockMvc.perform(post("/api/v1/auth/refresh")
-				.header(AuthCookieCsrfFilter.CSRF_HEADER, AuthCookieCsrfFilter.CSRF_HEADER_VALUE)
-				.with(request -> {
-					request.setRemoteAddr("203.0.113.30");
-					return request;
-				}))
-				.andExpect(status().isTooManyRequests())
-				.andExpect(header().string("Retry-After", "60"));
 	}
 
 	@Test
