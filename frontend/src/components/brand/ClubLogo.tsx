@@ -8,9 +8,9 @@ type ClubLogoProps = {
 };
 
 const SIZES = {
-  sm: { w: 36, h: 36 },
-  md: { w: 48, h: 48 },
-  lg: { w: 72, h: 72 },
+  sm: "h-8",
+  md: "h-11",
+  lg: "h-16",
 } as const;
 
 export function ClubLogo({
@@ -18,16 +18,15 @@ export function ClubLogo({
   showWordmark = false,
   className = "",
 }: ClubLogoProps) {
-  const dim = SIZES[size];
-
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       <Image
         src="/ensem-logo.png"
         alt="ENSEM Engineering Junior-Entreprise"
-        width={dim.w}
-        height={dim.h}
-        className="h-auto w-auto object-contain"
+        width={413}
+        height={181}
+        className={`${SIZES[size]} w-auto object-contain`}
+        style={{ width: "auto" }}
         priority
       />
       {showWordmark ? (

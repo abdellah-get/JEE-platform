@@ -1,0 +1,14 @@
+---
+description: Hébergement JEE Platform — Render, pas Railway
+alwaysApply: true
+---
+
+# Déploiement
+
+L’API est hébergée sur **Render** (workspace « My Workspace », région **Frankfurt**, runtime **Docker**). Ce n’est pas Railway. Ne pas appeler le dashboard Railway.
+
+- Service concerné : **JEE-platform**, statut observé **Failed service** (Docker, Frankfurt).
+- Cible documentée : **Neon** (Postgres) + **Render** (API Spring Boot) + **Vercel** (Next.js). Voir `docs/DEPLOY.md`.
+- Image : `backend/Dockerfile`, contexte Docker **`backend`** (pas la racine du repo). `SPRING_PROFILES_ACTIVE=prod` est fixé dans l’image.
+- Render injecte `PORT`. Health check : `GET /api/v1/health` (HTTP 200 tant que le process tourne).
+- Démarrage refusé par `ProductionSafetyValidator` sans `JWT_SECRET` (≥ 32, pas le secret de dev) et `TOTP_ENCRYPTION_KEY`, plus `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` / `DATABASE_DRIVER` pour Neon.
