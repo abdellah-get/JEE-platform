@@ -76,13 +76,13 @@ public class SecurityConfig {
 							.requestMatchers("/api/v1/health").permitAll()
 							.requestMatchers("/api/v1/auth/**").permitAll()
 							.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-							.requestMatchers("/actuator/**").authenticated()
+							.requestMatchers("/actuator/**").hasRole("ADMIN_TECH")
 							.requestMatchers(
 									"/v3/api-docs",
 									"/v3/api-docs/**",
 									"/swagger-ui.html",
 									"/swagger-ui/**")
-							.authenticated()
+							.hasRole("ADMIN_TECH")
 							.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
 					if (h2ConsoleEnabled) {
 						auth.requestMatchers("/h2-console/**").permitAll();

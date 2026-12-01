@@ -17,7 +17,7 @@ public interface CrmMissionRepository extends JpaRepository<CrmMission, UUID> {
 
 	@Query("""
 			select m from CrmMission m
-			where m.ownerId = :ownerId
+			where (m.ownerId = :ownerId and m.projectId is null)
 			   or m.projectId in :projectIds
 			order by m.updatedAt desc
 			""")
@@ -28,7 +28,7 @@ public interface CrmMissionRepository extends JpaRepository<CrmMission, UUID> {
 
 	@Query("""
 			select m from CrmMission m
-			where (m.ownerId = :ownerId or m.projectId in :projectIds)
+			where ((m.ownerId = :ownerId and m.projectId is null) or m.projectId in :projectIds)
 			  and m.status = :status
 			order by m.updatedAt desc
 			""")

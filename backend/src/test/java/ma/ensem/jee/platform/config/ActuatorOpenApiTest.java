@@ -17,11 +17,18 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
 
+import ma.ensem.jee.platform.user.ClubRole;
+import ma.ensem.jee.platform.user.User;
+import ma.ensem.jee.platform.user.UserRepository;
+
 @SpringBootTest
 class ActuatorOpenApiTest {
 
 	@Autowired
 	private WebApplicationContext context;
+
+	@Autowired
+	private UserRepository userRepository;
 
 	private MockMvc mockMvc;
 
@@ -53,6 +60,15 @@ class ActuatorOpenApiTest {
 				.andExpect(status().isUnauthorized());
 
 		String token = register("openapi.docs@ensem.jee", "Open", "Api");
+
+		// Un membre authentifié ne doit pas lire la documentation de l'API.
+		mockMvc.perform(get("/v3/api-docs")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isForbidden());
+
+		User admin = userRepository.findByEmailIgnoreCase("openapi.docs@ensem.jee").orElseThrow();
+		admin.setClubRole(ClubRole.ADMIN_TECH);
+		userRepository.saveAndFlush(admin);
 
 		mockMvc.perform(get("/v3/api-docs")
 				.header("Authorization", "Bearer " + token))

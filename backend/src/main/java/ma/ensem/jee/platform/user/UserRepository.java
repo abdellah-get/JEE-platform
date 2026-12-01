@@ -35,4 +35,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 	Page<User> findByMembershipStatusOrderByLastNameAscFirstNameAsc(MembershipStatus membershipStatus, Pageable pageable);
 
 	long countByClubRoleAndActiveTrue(ClubRole clubRole);
+
+	/** Verrou sur les comptes actifs d'un rôle : sérialise les désactivations concurrentes (dernier admin). */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from User u where u.clubRole = :clubRole and u.active = true")
+	List<User> findActiveByClubRoleForUpdate(@Param("clubRole") ClubRole clubRole);
 }

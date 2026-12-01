@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ma.ensem.jee.platform.audit.AuditService;
 import ma.ensem.jee.platform.auth.SecurityUtils;
+import ma.ensem.jee.platform.auth.SessionRevocationService;
 import ma.ensem.jee.platform.auth.UserPrincipal;
 import ma.ensem.jee.platform.common.BadRequestException;
 import ma.ensem.jee.platform.common.ResourceNotFoundException;
@@ -22,6 +23,7 @@ import ma.ensem.jee.platform.recruitment.dto.PoleResponse;
 import ma.ensem.jee.platform.recruitment.dto.RecruitmentEntryResponse;
 import ma.ensem.jee.platform.recruitment.dto.UpdatePoleRequest;
 import ma.ensem.jee.platform.recruitment.dto.UpdateRecruitmentEntryRequest;
+import ma.ensem.jee.platform.user.AdminTechGuard;
 import ma.ensem.jee.platform.user.ClubRole;
 import ma.ensem.jee.platform.user.MembershipStatus;
 import ma.ensem.jee.platform.user.User;
@@ -35,18 +37,24 @@ public class RecruitmentService {
 	private final RecruitmentEntryRepository entryRepository;
 	private final UserRepository userRepository;
 	private final AuditService auditService;
+	private final AdminTechGuard adminTechGuard;
+	private final SessionRevocationService sessionRevocationService;
 
 	public RecruitmentService(
 			PoleRepository poleRepository,
 			UserPoleRepository userPoleRepository,
 			RecruitmentEntryRepository entryRepository,
 			UserRepository userRepository,
-			AuditService auditService) {
+			AuditService auditService,
+			AdminTechGuard adminTechGuard,
+			SessionRevocationService sessionRevocationService) {
 		this.poleRepository = poleRepository;
 		this.userPoleRepository = userPoleRepository;
 		this.entryRepository = entryRepository;
 		this.userRepository = userRepository;
 		this.auditService = auditService;
+		this.adminTechGuard = adminTechGuard;
+		this.sessionRevocationService = sessionRevocationService;
 	}
 
 	@Transactional(readOnly = true)
@@ -187,6 +195,10 @@ public class RecruitmentService {
 	}
 
 	private void applyStage(RecruitmentEntry entry, User user, RecruitmentStage stage, UserPrincipal actor) {
+		AdminTechGuard.requireCanManage(user, actor);
+		if (stage == RecruitmentStage.REJECTED) {
+			adminTechGuard.requireNotLastActiveAdmin(user);
+		}
 		entry.setStage(stage);
 		if (stage == RecruitmentStage.ACCEPTED) {
 			user.setMembershipStatus(MembershipStatus.APPROVED);
@@ -206,6 +218,7 @@ public class RecruitmentService {
 		} else if (stage == RecruitmentStage.REJECTED) {
 			user.setMembershipStatus(MembershipStatus.REJECTED);
 			user.setActive(false);
+			sessionRevocationService.revokeAllSessions(user.getId());
 			entry.setDecidedAt(Instant.now());
 			auditService.record(
 					actor,
