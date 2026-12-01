@@ -4,6 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import {
+  PoleEditor,
+  RecruitmentDetailsEditor,
+} from "@/components/recruitment/RecruitmentEditors";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import { useAuth } from "@/context/AuthContext";
@@ -152,15 +156,20 @@ export default function AdminRecruitmentPage() {
         >
           Ajouter
         </button>
-        <div className="flex flex-wrap gap-2 text-xs text-muted">
-          {(polesQuery.data ?? []).map((p) => (
-            <span key={p.id} className="chip">
-              {p.name}
-              {!p.active ? " (inactif)" : ""}
-            </span>
-          ))}
-        </div>
       </form>
+
+      <section className="panel space-y-3 p-4">
+        <h2 className="section-heading">Pôles</h2>
+        {(polesQuery.data ?? []).length === 0 ? (
+          <p className="text-sm text-muted">Aucun pôle pour l’instant.</p>
+        ) : (
+          <ul className="space-y-3 divide-y divide-line">
+            {(polesQuery.data ?? []).map((p) => (
+              <PoleEditor key={p.id} accessToken={accessToken} pole={p} />
+            ))}
+          </ul>
+        )}
+      </section>
 
       {pipelineQuery.isPending ? (
         <LoadingBlock rows={4} />
@@ -207,6 +216,7 @@ export default function AdminRecruitmentPage() {
                           ))}
                         </select>
                       </label>
+                      <RecruitmentDetailsEditor accessToken={accessToken} entry={e} />
                       <label className="block space-y-1 text-xs">
                         <span className="text-muted">Pôle visé</span>
                         <select

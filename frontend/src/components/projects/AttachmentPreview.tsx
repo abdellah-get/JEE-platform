@@ -117,6 +117,8 @@ export function AttachmentPreview({
             <iframe
               title={item.originalName}
               src={url}
+              // Opaque origin: the PDF cannot read app storage/cookies or navigate the parent.
+              sandbox=""
               className="h-[70dvh] w-full rounded-md border border-line bg-white"
             />
           ) : (

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { AUTH_COOKIE, ROLE_COOKIE } from "@/lib/auth-constants";
@@ -21,7 +21,7 @@ function isProtected(pathname: string) {
   );
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hasSession = request.cookies.get(AUTH_COOKIE)?.value === "1";
   const role = request.cookies.get(ROLE_COOKIE)?.value;
@@ -36,9 +36,9 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
-  // Do NOT bounce /login → /dashboard based on jee_auth alone.
+  // Do NOT bounce /login â†’ /dashboard based on jee_auth alone.
   // That cookie is a non-secret hint and can outlive a dead refresh cookie,
-  // which caused events/calendar ↔ login flicker ending at ?next=/dashboard.
+  // which caused events/calendar â†” login flicker ending at ?next=/dashboard.
   // AuthProvider + login page redirect only after a successful refresh.
 
   return NextResponse.next();

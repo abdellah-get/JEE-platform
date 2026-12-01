@@ -2,8 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { LeadEditor } from "@/components/crm/CrmEditors";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -30,6 +32,7 @@ export default function CrmPage() {
   const { accessToken, user, loading } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();
+  const router = useRouter();
   const isBureau = canAccessAdmin(user?.clubRole);
 
   const [tab, setTab] = useState<"missions" | "leads">("missions");
@@ -66,7 +69,7 @@ export default function CrmPage() {
       setMissionTitle("");
       toast.success("Mission créée.");
       void qc.invalidateQueries({ queryKey: ["crm-missions"] });
-      window.location.href = `/crm/missions/${m.id}`;
+      router.push(`/crm/missions/${m.id}`);
     },
     onError: (err) =>
       toast.error(err instanceof ApiError ? err.message : "Création impossible"),
@@ -279,6 +282,10 @@ export default function CrmPage() {
                     {[l.contactName, l.contactEmail].filter(Boolean).join(" · ") ||
                       "Contact non renseigné"}
                   </p>
+                  {l.notes ? <p className="mt-1 text-xs text-muted">{l.notes}</p> : null}
+                  <div className="mt-2">
+                    <LeadEditor accessToken={accessToken} lead={l} />
+                  </div>
                 </li>
               ))}
             </ul>
