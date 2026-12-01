@@ -1431,6 +1431,18 @@ export function createPole(
   );
 }
 
+export function updatePole(
+  accessToken: string,
+  id: string,
+  body: { name?: string; description?: string; active?: boolean },
+) {
+  return apiFetch<Pole>(
+    `/api/v1/recruitment/poles/${id}`,
+    { method: "PATCH", body: JSON.stringify(body) },
+    accessToken,
+  );
+}
+
 export function listRecruitmentPipeline(
   accessToken: string,
   stage?: RecruitmentStage,

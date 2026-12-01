@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { ContractEditor, QuoteEditor } from "@/components/crm/CrmEditors";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import { useAuth } from "@/context/AuthContext";
@@ -38,7 +39,8 @@ export default function CrmMissionDetailPage() {
 
   const [quoteAmount, setQuoteAmount] = useState("");
   const [contractAmount, setContractAmount] = useState("");
-  const [projectId, setProjectId] = useState("");
+  // null = user has not touched the selector (keep server value). "" = explicit "Aucun".
+  const [projectChoice, setProjectChoice] = useState<string | null>(null);
 
   const missionQuery = useQuery({
     queryKey: queryKeys.crmMission(missionId),
@@ -75,13 +77,19 @@ export default function CrmMissionDetailPage() {
   });
 
   const linkProject = useMutation({
-    mutationFn: () =>
-      api.updateCrmMission(accessToken!, missionId, {
-        projectId: projectId || undefined,
-        clearProject: !projectId,
-      }),
+    mutationFn: () => {
+      // Previously an untouched selector sent clearProject=true and silently unlinked the project.
+      if (projectChoice === null) {
+        throw new ApiError(400, "Sélectionne un projet avant de lier.");
+      }
+      return api.updateCrmMission(accessToken!, missionId, {
+        projectId: projectChoice || undefined,
+        clearProject: !projectChoice,
+      });
+    },
     onSuccess: () => {
-      toast.success("Projet lié.");
+      toast.success(projectChoice ? "Projet lié." : "Projet délié.");
+      setProjectChoice(null);
       invalidate();
     },
     onError: (err) =>
@@ -198,8 +206,8 @@ export default function CrmMissionDetailPage() {
           <span className="font-medium text-ink">Projet interne</span>
           <select
             className="input-field"
-            value={projectId || mission.projectId || ""}
-            onChange={(e) => setProjectId(e.target.value)}
+            value={projectChoice ?? mission.projectId ?? ""}
+            onChange={(e) => setProjectChoice(e.target.value)}
           >
             <option value="">Aucun</option>
             {(projectsQuery.data?.content ?? []).map((p) => (
@@ -212,6 +220,11 @@ export default function CrmMissionDetailPage() {
         <button
           type="button"
           className="btn btn-secondary"
+          disabled={
+            linkProject.isPending ||
+            projectChoice === null ||
+            projectChoice === (mission.projectId ?? "")
+          }
           onClick={() => linkProject.mutate()}
         >
           Lier projet
@@ -272,12 +285,15 @@ export default function CrmMissionDetailPage() {
         ) : (
           <ul className="space-y-2">
             {mission.quotes.map((q) => (
-              <li key={q.id} className="list-row flex justify-between gap-3 text-sm">
-                <span>
-                  {formatMoney(q.amountCents, q.currency)}
-                  {q.validUntil ? ` · valide jusqu’au ${q.validUntil}` : ""}
-                </span>
-                <span className="chip text-xs">{q.status}</span>
+              <li key={q.id} className="list-row space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span>
+                    {formatMoney(q.amountCents, q.currency)}
+                    {q.validUntil ? ` · valide jusqu’au ${q.validUntil}` : ""}
+                  </span>
+                  <span className="chip text-xs">{q.status}</span>
+                </div>
+                <QuoteEditor accessToken={accessToken} missionId={missionId} quote={q} />
               </li>
             ))}
           </ul>
@@ -317,9 +333,12 @@ export default function CrmMissionDetailPage() {
         ) : (
           <ul className="space-y-2">
             {mission.contracts.map((c) => (
-              <li key={c.id} className="list-row flex justify-between gap-3 text-sm">
-                <span>{formatMoney(c.amountCents, c.currency)}</span>
-                <span className="chip text-xs">{c.status}</span>
+              <li key={c.id} className="list-row space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span>{formatMoney(c.amountCents, c.currency)}</span>
+                  <span className="chip text-xs">{c.status}</span>
+                </div>
+                <ContractEditor accessToken={accessToken} missionId={missionId} contract={c} />
               </li>
             ))}
           </ul>

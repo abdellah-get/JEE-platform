@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 
 import * as api from "@/lib/api";
+import { safeNextPath } from "@/lib/safe-redirect";
 import {
   clearSession,
   getStoredUser,
@@ -69,8 +70,8 @@ function toUser(res: AuthResponse): AuthUser {
 
 /** Hard navigation after clearing cookies — avoids soft-nav races with middleware. */
 function goToLogin(nextPath: string) {
-  const next =
-    nextPath && !isAuthRoute(nextPath) ? nextPath : "/dashboard";
+  const safe = safeNextPath(nextPath);
+  const next = !isAuthRoute(safe) ? safe : "/dashboard";
   const dest = `/login?next=${encodeURIComponent(next)}`;
   if (typeof window !== "undefined") {
     window.location.replace(dest);

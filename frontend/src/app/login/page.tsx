@@ -8,12 +8,13 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { Field } from "@/components/auth/Field";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/api";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 function LoginForm() {
   const { login, verifyTwoFactor, user, loading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/dashboard";
+  const next = safeNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -23,7 +24,7 @@ function LoginForm() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace(next.startsWith("/") ? next : "/dashboard");
+      router.replace(next);
     }
   }, [loading, user, router, next]);
 
@@ -34,7 +35,7 @@ function LoginForm() {
     try {
       if (preAuthToken) {
         await verifyTwoFactor(preAuthToken, totpCode.trim());
-        router.replace(next.startsWith("/") ? next : "/dashboard");
+        router.replace(next);
         return;
       }
       const result = await login(email.trim(), password);
@@ -42,7 +43,7 @@ function LoginForm() {
         setPreAuthToken(result.preAuthToken);
         return;
       }
-      router.replace(next.startsWith("/") ? next : "/dashboard");
+      router.replace(next);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Connexion impossible");
     } finally {
