@@ -21,6 +21,7 @@ import ma.ensem.jee.platform.project.ProjectAccessService;
 import ma.ensem.jee.platform.project.ProjectActivityService;
 import ma.ensem.jee.platform.project.ProjectMemberRepository;
 import ma.ensem.jee.platform.project.ProjectRepository;
+import ma.ensem.jee.platform.project.ProjectRole;
 import ma.ensem.jee.platform.task.dto.CreateTaskRequest;
 import ma.ensem.jee.platform.task.dto.ReorderTasksRequest;
 import ma.ensem.jee.platform.task.dto.TaskResponse;
@@ -114,7 +115,11 @@ public class TaskService {
 				.orElseThrow(() -> new ResourceNotFoundException("Tâche introuvable"));
 		Project project = accessService.requireVisibleProject(task.getProjectId(), current);
 		if (task.getStatus() == TaskStatus.DONE) {
-			throw new IllegalArgumentException("Une mission terminée ne peut plus être modifiée.");
+			// Réouverture contrôlée : seule une transition DONE -> autre statut, par chef de projet / bureau / admin.
+			boolean reopening = request.status() != null && request.status() != TaskStatus.DONE;
+			if (!reopening || !canReopen(task.getProjectId(), current)) {
+				throw new IllegalArgumentException("Une mission terminée ne peut plus être modifiée.");
+			}
 		}
 
 		if (request.title() != null && !request.title().isBlank()) {
@@ -213,7 +218,7 @@ public class TaskService {
 		for (int i = 0; i < taskIds.size(); i++) {
 			Task task = byId.get(taskIds.get(i));
 			TaskStatus previous = task.getStatus();
-			if (previous == TaskStatus.DONE && status != TaskStatus.DONE) {
+			if (previous == TaskStatus.DONE && status != TaskStatus.DONE && !canReopen(projectId, current)) {
 				throw new IllegalArgumentException("Une mission terminée ne peut plus être modifiée.");
 			}
 			task.setStatus(status);
@@ -235,7 +240,21 @@ public class TaskService {
 		Page<Task> tasks = accessService.isClubStaff(current)
 				? taskRepository.findAssignedTo(current.getId(), status, priority, projectId, pageable)
 				: taskRepository.findAssignedToVisibleProjects(current.getId(), status, priority, projectId, pageable);
+		return toResponsePage(tasks);
+	}
 
+	/** Mes tâches non terminées (DONE exclu en SQL avant la pagination) — utilisé par le tableau de bord. */
+	@Transactional(readOnly = true)
+	public PageResponse<TaskResponse> listMineOpen(int page, int size) {
+		UserPrincipal current = SecurityUtils.currentUser();
+		var pageable = PageResponse.toPageable(page, size);
+		Page<Task> tasks = accessService.isClubStaff(current)
+				? taskRepository.findOpenAssignedPage(current.getId(), pageable)
+				: taskRepository.findOpenAssignedToVisibleProjects(current.getId(), pageable);
+		return toResponsePage(tasks);
+	}
+
+	private PageResponse<TaskResponse> toResponsePage(Page<Task> tasks) {
 		Set<UUID> projectIds = tasks.getContent().stream().map(Task::getProjectId).collect(Collectors.toSet());
 		Map<UUID, Project> projects = projectRepository.findAllById(projectIds).stream()
 				.collect(Collectors.toMap(Project::getId, Function.identity()));
@@ -255,6 +274,14 @@ public class TaskService {
 			String assigneeName = t.getAssigneeId() != null ? assigneeNames.get(t.getAssigneeId()) : null;
 			return TaskResponse.from(t, projectName, assigneeName);
 		}));
+	}
+
+	/** Réouverture d'une tâche DONE : chef de projet, bureau ou admin technique. */
+	private boolean canReopen(UUID projectId, UserPrincipal user) {
+		return accessService.isClubStaff(user)
+				|| accessService.findRole(projectId, user.getId())
+						.map(role -> role == ProjectRole.CHEF_PROJET)
+						.orElse(false);
 	}
 
 	private void recalculateProgress(Project project) {

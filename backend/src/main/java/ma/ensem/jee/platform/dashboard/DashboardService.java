@@ -58,10 +58,8 @@ public class DashboardService {
 		UserPrincipal current = SecurityUtils.currentUser();
 
 		List<ProjectResponse> projects = projectService.list(0, 6).content();
-		List<TaskResponse> tasks = taskService.listMine(null, null, null, 0, 20).content().stream()
-				.filter(t -> t.status() != TaskStatus.DONE)
-				.limit(8)
-				.toList();
+		// DONE est exclu en SQL avant le LIMIT : 8 tâches ouvertes même si les 20 premières sont terminées.
+		List<TaskResponse> tasks = taskService.listMineOpen(0, 8).content();
 
 		DashboardKpis kpis = null;
 		if (isBureau(current)) {

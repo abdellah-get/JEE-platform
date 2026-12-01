@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import ma.ensem.jee.platform.auth.dto.ForgotPasswordRequest;
 import ma.ensem.jee.platform.auth.dto.ResetPasswordRequest;
+import ma.ensem.jee.platform.common.AfterCommitExecutor;
 import ma.ensem.jee.platform.mail.MailService;
 import ma.ensem.jee.platform.user.User;
 import ma.ensem.jee.platform.user.UserRepository;
@@ -28,6 +29,7 @@ public class PasswordResetService {
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final MailService mailService;
+	private final AfterCommitExecutor afterCommitExecutor;
 	private final PasswordResetProperties properties;
 
 	public PasswordResetService(
@@ -36,7 +38,9 @@ public class PasswordResetService {
 			RefreshTokenRepository refreshTokenRepository,
 			PasswordEncoder passwordEncoder,
 			MailService mailService,
+			AfterCommitExecutor afterCommitExecutor,
 			PasswordResetProperties properties) {
+		this.afterCommitExecutor = afterCommitExecutor;
 		this.userRepository = userRepository;
 		this.tokenRepository = tokenRepository;
 		this.refreshTokenRepository = refreshTokenRepository;
@@ -65,7 +69,11 @@ public class PasswordResetService {
 
 			String base = properties.getFrontendBaseUrl().replaceAll("/$", "");
 			String resetUrl = base + "/reset-password?token=" + rawToken;
-			mailService.sendPasswordReset(user.getEmail(), resetUrl);
+			// SMTP après commit et hors transaction : un serveur mail lent ne bloque ni la connexion JDBC
+			// ni ne révèle l'existence du compte (timing / 500).
+			String recipient = user.getEmail();
+			afterCommitExecutor.run("password-reset-mail",
+					() -> mailService.sendPasswordReset(recipient, resetUrl));
 		});
 	}
 

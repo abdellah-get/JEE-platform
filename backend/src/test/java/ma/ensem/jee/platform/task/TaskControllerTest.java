@@ -183,7 +183,8 @@ class TaskControllerTest {
 						  "taskIds": ["%s"]
 						}
 						""".formatted(taskId)))
-				.andExpect(status().isConflict());
+				// P13 : le chef de projet peut rouvrir une tâche terminée (réouverture contrôlée).
+				.andExpect(status().isOk());
 
 		mockMvc.perform(put("/api/v1/projects/" + projectId + "/tasks/reorder")
 				.header("Authorization", "Bearer " + chefToken)

@@ -44,4 +44,20 @@ public interface ExpenseClaimRepository extends JpaRepository<ExpenseClaim, UUID
 			  and e.status = ma.ensem.jee.platform.finance.ExpenseClaimStatus.APPROVED
 			""")
 	long sumApprovedByProjectId(@Param("projectId") UUID projectId);
+
+	/** Total des dépenses approuvées par projet, en une seule requête (budget ou non). */
+	@Query("""
+			select e.projectId as projectId, sum(e.amountCents) as totalCents
+			from ExpenseClaim e
+			where e.status = ma.ensem.jee.platform.finance.ExpenseClaimStatus.APPROVED
+			group by e.projectId
+			""")
+	List<ApprovedTotal> sumApprovedGroupedByProject();
+
+	interface ApprovedTotal {
+
+		UUID getProjectId();
+
+		Long getTotalCents();
+	}
 }

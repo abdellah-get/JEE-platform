@@ -2,8 +2,13 @@ package ma.ensem.jee.platform.finance;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,6 +36,8 @@ import ma.ensem.jee.platform.user.UserRepository;
 
 @Service
 public class FinanceService {
+
+	private static final String DEFAULT_CURRENCY = "MAD";
 
 	private final ProjectBudgetRepository budgetRepository;
 	private final ExpenseClaimRepository expenseRepository;
@@ -67,7 +74,7 @@ public class FinanceService {
 				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 		ProjectBudget budget = budgetRepository.findById(projectId).orElse(null);
 		String currency = request.currency() == null || request.currency().isBlank()
-				? "MAD"
+				? DEFAULT_CURRENCY
 				: request.currency().trim().toUpperCase();
 		if (budget == null) {
 			budget = new ProjectBudget(projectId, request.amountCents(), currency, current.getId());
@@ -145,27 +152,43 @@ public class FinanceService {
 	@Transactional(readOnly = true)
 	public FinanceSummaryResponse summary() {
 		requireBureau();
-		List<ProjectBudget> budgets = budgetRepository.findAll();
-		Map<UUID, Project> projects = projectRepository.findAllById(
-				budgets.stream().map(ProjectBudget::getProjectId).toList()).stream()
+		Map<UUID, ProjectBudget> budgetsByProject = budgetRepository.findAll().stream()
+				.collect(Collectors.toMap(ProjectBudget::getProjectId, b -> b));
+		// Dépenses approuvées par projet en une requête ; inclut les projets sans budget.
+		Map<UUID, Long> approvedByProject = new HashMap<>();
+		for (ExpenseClaimRepository.ApprovedTotal total : expenseRepository.sumApprovedGroupedByProject()) {
+			approvedByProject.put(total.getProjectId(), total.getTotalCents() == null ? 0L : total.getTotalCents());
+		}
+		Set<UUID> projectIds = new HashSet<>(budgetsByProject.keySet());
+		projectIds.addAll(approvedByProject.keySet());
+		Map<UUID, Project> projects = projectRepository.findAllById(projectIds).stream()
 				.collect(Collectors.toMap(Project::getId, p -> p));
 
 		List<BudgetResponse> rows = new ArrayList<>();
-		long totalBudget = 0;
-		long totalApproved = 0;
-		for (ProjectBudget budget : budgets) {
-			Project project = projects.get(budget.getProjectId());
+		// Totaux par devise : on n'additionne jamais des devises différentes.
+		Map<String, long[]> totals = new TreeMap<>();
+		for (UUID projectId : projectIds) {
+			Project project = projects.get(projectId);
 			if (project == null) {
 				continue;
 			}
-			BudgetResponse row = toBudget(project, budget);
+			ProjectBudget budget = budgetsByProject.get(projectId);
+			long approved = approvedByProject.getOrDefault(projectId, 0L);
+			BudgetResponse row = toBudget(project, budget, approved);
 			rows.add(row);
-			totalBudget += row.amountCents();
-			totalApproved += row.approvedExpensesCents();
+			long[] acc = totals.computeIfAbsent(row.currency(), k -> new long[2]);
+			acc[0] += row.amountCents();
+			acc[1] += row.approvedExpensesCents();
 		}
+		rows.sort(Comparator.comparing(BudgetResponse::projectName, String.CASE_INSENSITIVE_ORDER));
+		List<FinanceSummaryResponse.CurrencyTotals> byCurrency = totals.entrySet().stream()
+				.map(entry -> new FinanceSummaryResponse.CurrencyTotals(
+						entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
+				.toList();
+		long[] defaults = totals.getOrDefault(DEFAULT_CURRENCY, new long[2]);
 		long pending = expenseRepository.findByStatusOrderByCreatedAtDesc(
 				ExpenseClaimStatus.PENDING, PageResponse.toPageable(0, 1)).getTotalElements();
-		return new FinanceSummaryResponse(rows, totalBudget, totalApproved, pending);
+		return new FinanceSummaryResponse(rows, defaults[0], defaults[1], pending, byCurrency);
 	}
 
 	@Transactional(readOnly = true)
@@ -191,9 +214,12 @@ public class FinanceService {
 	}
 
 	private BudgetResponse toBudget(Project project, ProjectBudget budget) {
-		long approved = expenseRepository.sumApprovedByProjectId(project.getId());
+		return toBudget(project, budget, expenseRepository.sumApprovedByProjectId(project.getId()));
+	}
+
+	private BudgetResponse toBudget(Project project, ProjectBudget budget, long approved) {
 		long amount = budget != null ? budget.getAmountCents() : 0;
-		String currency = budget != null ? budget.getCurrency() : "MAD";
+		String currency = budget != null ? budget.getCurrency() : DEFAULT_CURRENCY;
 		return new BudgetResponse(
 				project.getId(),
 				project.getName(),

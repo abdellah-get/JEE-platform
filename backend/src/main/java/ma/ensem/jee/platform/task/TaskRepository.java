@@ -12,6 +12,26 @@ import org.springframework.data.repository.query.Param;
 
 public interface TaskRepository extends JpaRepository<Task, UUID> {
 
+	/** Tâches non terminées assignées (filtre DONE en SQL, avant la pagination / LIMIT). */
+	@Query("""
+			select t from Task t
+			where t.assigneeId = :userId
+			  and t.status <> ma.ensem.jee.platform.task.TaskStatus.DONE
+			order by t.dueDate asc nulls last, t.updatedAt desc
+			""")
+	Page<Task> findOpenAssignedPage(@Param("userId") UUID userId, Pageable pageable);
+
+	@Query("""
+			select t from Task t
+			where t.assigneeId = :userId
+			  and t.status <> ma.ensem.jee.platform.task.TaskStatus.DONE
+			  and t.projectId in (
+			    select m.projectId from ProjectMember m where m.userId = :userId
+			  )
+			order by t.dueDate asc nulls last, t.updatedAt desc
+			""")
+	Page<Task> findOpenAssignedToVisibleProjects(@Param("userId") UUID userId, Pageable pageable);
+
 	@Query("""
 			select t from Task t
 			where t.projectId = :projectId
