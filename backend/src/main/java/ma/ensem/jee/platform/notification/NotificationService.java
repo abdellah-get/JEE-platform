@@ -1,7 +1,10 @@
 package ma.ensem.jee.platform.notification;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -102,7 +105,7 @@ public class NotificationService {
 				.toList();
 		if (!batch.isEmpty()) {
 			notificationRepository.saveAll(batch);
-			batch.stream().map(Notification::getUserId).distinct().forEach(this::publishUnread);
+			publishUnreadBatch(batch.stream().map(Notification::getUserId).distinct().toList());
 		}
 	}
 
@@ -124,7 +127,7 @@ public class NotificationService {
 				.toList();
 		if (!batch.isEmpty()) {
 			notificationRepository.saveAll(batch);
-			batch.stream().map(Notification::getUserId).distinct().forEach(this::publishUnread);
+			publishUnreadBatch(batch.stream().map(Notification::getUserId).distinct().toList());
 		}
 	}
 
@@ -160,6 +163,20 @@ public class NotificationService {
 	private void publishUnread(UUID userId) {
 		long count = notificationRepository.countByUserIdAndReadAtIsNull(userId);
 		sseHub.publishUnread(userId, count);
+	}
+
+	/** Un seul comptage groupé pour tout le lot, puis une notification SSE par destinataire. */
+	private void publishUnreadBatch(Collection<UUID> userIds) {
+		if (userIds.isEmpty()) {
+			return;
+		}
+		Map<UUID, Long> counts = new HashMap<>();
+		for (NotificationRepository.UnreadTotal row : notificationRepository.countUnreadByUserIds(userIds)) {
+			counts.put(row.getUserId(), row.getTotal() == null ? 0L : row.getTotal());
+		}
+		for (UUID userId : userIds) {
+			sseHub.publishUnread(userId, counts.getOrDefault(userId, 0L));
+		}
 	}
 
 	private static String statusLabel(String status) {

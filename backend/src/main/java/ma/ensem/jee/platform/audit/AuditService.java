@@ -3,9 +3,13 @@ package ma.ensem.jee.platform.audit;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,12 +64,26 @@ public class AuditService {
 				? to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).minusMillis(1)
 				: null;
 		String actionFilter = action != null && !action.isBlank() ? action.trim() : null;
-		Page<AuditEvent> result = auditEventRepository.search(
-				actionFilter,
-				actorId,
-				fromInstant,
-				toInstant,
-				PageResponse.toPageable(page, size));
+		// Seuls les filtres renseignés génèrent un prédicat (pas de paramètre nul : compatible PostgreSQL).
+		List<Specification<AuditEvent>> filters = new ArrayList<>();
+		if (actionFilter != null) {
+			filters.add((root, query, cb) -> cb.equal(root.get("action"), actionFilter));
+		}
+		if (actorId != null) {
+			filters.add((root, query, cb) -> cb.equal(root.get("actorId"), actorId));
+		}
+		if (fromInstant != null) {
+			filters.add((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("createdAt"), fromInstant));
+		}
+		if (toInstant != null) {
+			filters.add((root, query, cb) -> cb.lessThanOrEqualTo(root.get("createdAt"), toInstant));
+		}
+		Specification<AuditEvent> spec = filters.stream()
+				.reduce(Specification::and)
+				.orElse((root, query, cb) -> cb.conjunction());
+		Page<AuditEvent> result = auditEventRepository.findAll(
+				spec,
+				PageResponse.toPageable(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
 		return PageResponse.from(result.map(AuditEventResponse::from));
 	}
 

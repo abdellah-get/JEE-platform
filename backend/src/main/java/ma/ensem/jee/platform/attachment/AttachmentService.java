@@ -93,6 +93,9 @@ public class AttachmentService {
 		}
 
 		String originalName = sanitizeFileName(file.getOriginalFilename());
+		if (ContentTypeSniffer.isForbiddenExtension(originalName)) {
+			throw new BadRequestException("Type de fichier interdit (extension non autorisée)");
+		}
 		byte[] header;
 		try (InputStream in = file.getInputStream()) {
 			header = in.readNBytes(512);
@@ -164,6 +167,8 @@ public class AttachmentService {
 					.header(
 							HttpHeaders.CONTENT_DISPOSITION,
 							"attachment; filename=\"" + attachment.getOriginalName().replace("\"", "") + "\"")
+					// Empêche le navigateur de réinterpréter le contenu (MIME sniffing).
+					.header("X-Content-Type-Options", "nosniff")
 					.contentType(MediaType.parseMediaType(attachment.getContentType()))
 					.contentLength(attachment.getSizeBytes())
 					.body(body);

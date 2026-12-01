@@ -7,10 +7,15 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface TaskRepository extends JpaRepository<Task, UUID> {
+/**
+ * Les listes avec filtres optionnels passent par {@link JpaSpecificationExecutor} (voir
+ * {@link TaskSpecifications}) : pas de paramètre nul non typé, compatible PostgreSQL.
+ */
+public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificationExecutor<Task> {
 
 	/** Tâches non terminées assignées (filtre DONE en SQL, avant la pagination / LIMIT). */
 	@Query("""
@@ -78,53 +83,6 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
 	@Query("""
 			select t from Task t
-			where t.assigneeId = :userId
-			  and (:status is null or t.status = :status)
-			  and (:priority is null or t.priority = :priority)
-			  and (:projectId is null or t.projectId = :projectId)
-			order by t.dueDate asc nulls last, t.updatedAt desc
-			""")
-	List<Task> findAssignedTo(
-			@Param("userId") UUID userId,
-			@Param("status") TaskStatus status,
-			@Param("priority") TaskPriority priority,
-			@Param("projectId") UUID projectId);
-
-	@Query("""
-			select t from Task t
-			where t.assigneeId = :userId
-			  and (:status is null or t.status = :status)
-			  and (:priority is null or t.priority = :priority)
-			  and (:projectId is null or t.projectId = :projectId)
-			order by t.dueDate asc nulls last, t.updatedAt desc
-			""")
-	Page<Task> findAssignedTo(
-			@Param("userId") UUID userId,
-			@Param("status") TaskStatus status,
-			@Param("priority") TaskPriority priority,
-			@Param("projectId") UUID projectId,
-			Pageable pageable);
-
-	@Query("""
-			select t from Task t
-			where t.assigneeId = :userId
-			  and (:status is null or t.status = :status)
-			  and (:priority is null or t.priority = :priority)
-			  and (:projectId is null or t.projectId = :projectId)
-			  and t.projectId in (
-			    select m.projectId from ProjectMember m where m.userId = :userId
-			  )
-			order by t.dueDate asc nulls last, t.updatedAt desc
-			""")
-	Page<Task> findAssignedToVisibleProjects(
-			@Param("userId") UUID userId,
-			@Param("status") TaskStatus status,
-			@Param("priority") TaskPriority priority,
-			@Param("projectId") UUID projectId,
-			Pageable pageable);
-
-	@Query("""
-			select t from Task t
 			where t.dueDate is not null
 			  and t.dueDate >= :from
 			  and t.dueDate <= :to
@@ -133,22 +91,12 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 			""")
 	List<Task> findDueBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
+	/** {@code pattern} : motif déjà échappé via {@link ma.ensem.jee.platform.common.LikePatterns}. */
 	@Query("""
 			select t from Task t
-			where lower(t.title) like lower(concat('%', :q, '%'))
-			   or (t.description is not null and lower(t.description) like lower(concat('%', :q, '%')))
+			where lower(t.title) like :pattern escape '!'
+			   or (t.description is not null and lower(t.description) like :pattern escape '!')
 			order by t.updatedAt desc
 			""")
-	Page<Task> searchByText(@Param("q") String q, Pageable pageable);
-
-	@Query("""
-			select t from Task t
-			where t.status <> ma.ensem.jee.platform.task.TaskStatus.DONE
-			  and t.assigneeId is not null
-			  and (:projectId is null or t.projectId = :projectId)
-			  and (:priority is null or t.priority = :priority)
-			""")
-	List<Task> findOpenAssigned(
-			@Param("projectId") UUID projectId,
-			@Param("priority") TaskPriority priority);
+	Page<Task> searchByText(@Param("pattern") String pattern, Pageable pageable);
 }
