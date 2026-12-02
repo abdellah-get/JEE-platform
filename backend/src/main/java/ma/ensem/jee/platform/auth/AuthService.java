@@ -20,6 +20,7 @@ import ma.ensem.jee.platform.auth.dto.LoginRequest;
 import ma.ensem.jee.platform.auth.dto.RegisterRequest;
 import ma.ensem.jee.platform.auth.dto.RegisterResponse;
 import ma.ensem.jee.platform.common.BadRequestException;
+import ma.ensem.jee.platform.common.Emails;
 import ma.ensem.jee.platform.recruitment.RecruitmentService;
 import ma.ensem.jee.platform.user.ClubRole;
 import ma.ensem.jee.platform.user.MembershipStatus;
@@ -71,7 +72,7 @@ public class AuthService {
 
 	@Transactional
 	public RegisterOutcome register(RegisterRequest request) {
-		String email = request.email().trim().toLowerCase();
+		String email = Emails.normalize(request.email());
 		if (userRepository.existsByEmailIgnoreCase(email)) {
 			throw new IllegalArgumentException("Email déjà utilisé");
 		}
@@ -111,7 +112,7 @@ public class AuthService {
 
 	@Transactional
 	public AuthResult login(LoginRequest request) {
-		String email = request.email().trim().toLowerCase();
+		String email = Emails.normalize(request.email());
 		try {
 			authenticationManager.authenticate(
 					new UsernamePasswordAuthenticationToken(email, request.password()));

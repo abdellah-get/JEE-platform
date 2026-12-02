@@ -27,4 +27,23 @@ class UserRepositoryTest {
 		assertThat(userRepository.findByEmailIgnoreCase("MEMBRE@ensem.jee")).isPresent();
 		assertThat(userRepository.existsByEmailIgnoreCase("membre@ensem.jee")).isTrue();
 	}
+
+	@Test
+	void emailCaseIsTheSameAccount() {
+		User user = new User(
+				"D131321425@ENSEM.AC.MA",
+				"{noop}not-a-real-hash-yet",
+				"Abdellah",
+				"Test",
+				ClubRole.ADMIN_TECH);
+
+		assertThat(user.getEmail()).isEqualTo("d131321425@ensem.ac.ma");
+		userRepository.save(user);
+
+		assertThat(userRepository.findByEmailIgnoreCase("d131321425@ensem.ac.ma"))
+				.get()
+				.extracting(User::getEmail)
+				.isEqualTo("d131321425@ensem.ac.ma");
+		assertThat(userRepository.findByEmailIgnoreCase("D131321425@ensem.ac.ma")).isPresent();
+	}
 }

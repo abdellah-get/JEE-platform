@@ -3,6 +3,8 @@ package ma.ensem.jee.platform.user;
 import java.time.Instant;
 import java.util.UUID;
 
+import ma.ensem.jee.platform.common.Emails;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -86,7 +88,7 @@ public class User {
 
 	public User(String email, String passwordHash, String firstName, String lastName, ClubRole clubRole) {
 		this.id = UUID.randomUUID();
-		this.email = email;
+		this.email = Emails.normalize(email);
 		this.passwordHash = passwordHash;
 		this.firstName = firstName;
 		this.lastName = lastName;
@@ -96,6 +98,7 @@ public class User {
 
 	@PrePersist
 	void onCreate() {
+		this.email = Emails.normalize(email);
 		Instant now = Instant.now();
 		this.createdAt = now;
 		this.updatedAt = now;
@@ -106,6 +109,7 @@ public class User {
 
 	@PreUpdate
 	void onUpdate() {
+		this.email = Emails.normalize(email);
 		this.updatedAt = Instant.now();
 	}
 
@@ -118,7 +122,7 @@ public class User {
 	}
 
 	public void setEmail(String email) {
-		this.email = email;
+		this.email = Emails.normalize(email);
 	}
 
 	public String getPasswordHash() {
