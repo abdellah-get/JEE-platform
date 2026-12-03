@@ -3,13 +3,13 @@ package ma.ensem.jee.platform.mail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 @Service
-@ConditionalOnProperty(name = "spring.mail.host")
+@ConditionalOnExpression("'${spring.mail.host:disabled}' != 'disabled' && '${spring.mail.host:disabled}' != ''")
 public class SmtpMailService implements MailService {
 
 	private static final Logger log = LoggerFactory.getLogger(SmtpMailService.class);

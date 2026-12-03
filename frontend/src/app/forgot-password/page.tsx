@@ -33,13 +33,26 @@ export default function ForgotPasswordPage() {
       subtitle="On t’envoie un lien sécurisé pour choisir un nouveau mot de passe."
     >
       {sent ? (
-        <div className="space-y-4 text-sm text-ink/80">
-          <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900">
-            Si un compte existe pour <strong>{email}</strong>, un email avec un
-            lien de réinitialisation a été envoyé (valide 1 h). En local, le
-            lien apparaît aussi dans les logs du backend.
-          </p>
-          <Link href="/login" className="block text-center font-medium underline">
+        <div className="space-y-5">
+          <div
+            role="status"
+            className="rounded-xl border border-line bg-brand-soft/50 px-4 py-4 text-left"
+          >
+            <p className="font-[family-name:var(--font-syne)] text-base font-semibold text-ink">
+              Vérifie ta boîte mail
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Si un compte existe pour{" "}
+              <span className="font-medium text-ink">{email.trim()}</span>, un
+              lien pour choisir un nouveau mot de passe vient d’être envoyé. Il
+              reste valable 1 heure.
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Rien dans la boîte de réception ? Regarde les courriers
+              indésirables.
+            </p>
+          </div>
+          <Link href="/login" className="btn btn-primary w-full">
             Retour à la connexion
           </Link>
         </div>
