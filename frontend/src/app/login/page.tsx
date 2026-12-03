@@ -151,11 +151,16 @@ function LoginForm() {
             Retour
           </button>
         ) : (
-          <p className="text-center text-sm text-muted">
-            <Link href="/forgot-password" className="underline">
-              Mot de passe oublié ?
+          <div className="space-y-3">
+            <Link href="/register" className="btn btn-secondary w-full">
+              Demander l’accès
             </Link>
-          </p>
+            <p className="text-center text-sm text-muted">
+              <Link href="/forgot-password" className="underline">
+                Mot de passe oublié ?
+              </Link>
+            </p>
+          </div>
         )}
       </form>
     </AuthShell>

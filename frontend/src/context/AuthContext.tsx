@@ -52,10 +52,27 @@ const AUTH_ROUTE_PREFIXES = [
   "/reset-password",
 ] as const;
 
+const APP_PREFIXES = [
+  "/dashboard",
+  "/projects",
+  "/tasks",
+  "/announcements",
+  "/events",
+  "/calendar",
+  "/notifications",
+  "/profile",
+  "/admin",
+] as const;
+
 function isAuthRoute(path: string) {
   return AUTH_ROUTE_PREFIXES.some(
     (p) => path === p || path.startsWith(`${p}/`),
   );
+}
+
+function isAppPath(path: string) {
+  const bare = path.split("?")[0] ?? path;
+  return APP_PREFIXES.some((p) => bare === p || bare.startsWith(`${p}/`));
 }
 
 function toUser(res: AuthResponse): AuthUser {
@@ -138,7 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           clearSession();
           setAccessToken(null);
           setUser(null);
-          if (pathname && !isAuthRoute(pathname)) {
+          if (pathname && isAppPath(pathname)) {
             goToLogin(`${pathname}${window.location.search}`);
           }
           return;
