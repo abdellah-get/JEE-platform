@@ -7,7 +7,7 @@ export async function loginAs(
 ) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Mot de passe").fill(password);
+  await page.getByRole("textbox", { name: "Mot de passe", exact: true }).fill(password);
   await page.getByRole("button", { name: /Continuer|Se connecter/i }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }

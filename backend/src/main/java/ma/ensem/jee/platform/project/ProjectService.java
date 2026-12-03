@@ -20,6 +20,7 @@ import ma.ensem.jee.platform.auth.UserPrincipal;
 import ma.ensem.jee.platform.attachment.AttachmentBlobCleaner;
 import ma.ensem.jee.platform.common.AfterCommitExecutor;
 import ma.ensem.jee.platform.common.BadRequestException;
+import ma.ensem.jee.platform.common.Emails;
 import ma.ensem.jee.platform.common.PageResponse;
 import ma.ensem.jee.platform.common.ResourceNotFoundException;
 import ma.ensem.jee.platform.mail.MailService;
@@ -212,7 +213,7 @@ public class ProjectService {
 		Project project = projectRepository.findById(projectId)
 				.orElseThrow(() -> new ResourceNotFoundException("Projet introuvable"));
 
-		String email = request.email().trim().toLowerCase();
+		String email = Emails.normalize(request.email());
 		ProjectRole role = request.role() == ProjectRole.CHEF_PROJET
 				? ProjectRole.CHEF_PROJET
 				: ProjectRole.CONTRIBUTEUR;

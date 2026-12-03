@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ma.ensem.jee.platform.auth.dto.ForgotPasswordRequest;
 import ma.ensem.jee.platform.auth.dto.ResetPasswordRequest;
 import ma.ensem.jee.platform.common.AfterCommitExecutor;
+import ma.ensem.jee.platform.common.Emails;
 import ma.ensem.jee.platform.mail.MailService;
 import ma.ensem.jee.platform.user.User;
 import ma.ensem.jee.platform.user.UserRepository;
@@ -54,7 +55,7 @@ public class PasswordResetService {
 	 */
 	@Transactional
 	public void forgotPassword(ForgotPasswordRequest request) {
-		String email = request.email().trim().toLowerCase();
+		String email = Emails.normalize(request.email());
 		userRepository.findByEmailIgnoreCase(email).ifPresent(user -> {
 			if (!user.isActive()) {
 				log.info("Password reset skipped for inactive user {}", email);

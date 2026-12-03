@@ -90,6 +90,7 @@ function LoginForm() {
               onChange={setPassword}
               autoComplete="current-password"
               required
+              revealable
               describedBy={error ? "login-error" : undefined}
               invalid={!!error}
             />
