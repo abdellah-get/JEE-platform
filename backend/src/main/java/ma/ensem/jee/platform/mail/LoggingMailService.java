@@ -4,7 +4,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 
 /**
@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
  * Disabled when {@code spring.mail.host} is set ({@link SmtpMailService}).
  */
 @Service
-@ConditionalOnProperty(prefix = "spring.mail", name = "host", matchIfMissing = true, havingValue = "false")
+@ConditionalOnExpression("'${spring.mail.host:disabled}' == 'disabled' || '${spring.mail.host:disabled}' == ''")
 public class LoggingMailService implements MailService {
 
 	private static final Logger log = LoggerFactory.getLogger(LoggingMailService.class);
